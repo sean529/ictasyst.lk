@@ -1,0 +1,4 @@
+# Real environment files hold passwords; only the example is committed.
+deploy/*.env
+!deploy/ictasyst-lk.env.example
+deploy/generated/

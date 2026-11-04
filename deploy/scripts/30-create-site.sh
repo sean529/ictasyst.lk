@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Creates the ERPNext site and installs Frappe HR and the Sri Lanka app.
+# Safe to run once; it stops if the site already exists.
+source "$(dirname "$0")/lib.sh"
+load_env
+dc() { docker compose --project-name "$PROJECT" -f "$DEPLOY_DIR/generated/compose.yaml" "$@"; }
+
+if dc exec -T backend test -d "sites/$SITE_NAME"; then
+  die "site $SITE_NAME already exists"
+fi
+
+dc exec -T backend bench new-site "$SITE_NAME" \
+  --mariadb-user-host-login-scope=% \
+  --db-root-password "$DB_PASSWORD" \
+  --admin-password "$ADMIN_PASSWORD" \
+  --install-app erpnext \
+  --install-app hrms \
+  --install-app erpnext_srilankan_localisation
+dc exec -T backend bench use "$SITE_NAME"
+dc exec -T backend bench --site "$SITE_NAME" set-config default_currency LKR
+
+echo "Site ready at http://<vm-address>:$HTTP_PUBLISH_PORT (log in as Administrator)."
+echo "Run the setup wizard: country Sri Lanka, currency LKR, fiscal year 1 Apr to 31 Mar."

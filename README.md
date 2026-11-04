@@ -1,0 +1,57 @@
+# ICT Asyst LK platform
+
+HR, Sales and Accounts for the Sri Lankan business (ictasyst.lk), built on
+open-source [ERPNext](https://github.com/frappe/erpnext) v16 and
+[Frappe HR](https://github.com/frappe/hrms), with the
+[ERPNext Sri Lankan Localisation](https://github.com/Techincglobal/ERPNext-Srilankan-Localisation)
+app for the chart of accounts, VAT/SSCL/WHT templates and tax invoice format.
+
+Scoping and the open-source comparison: [scoping doc](https://claude.ai/artifact/XYf3h4MAvEahDE6Zc2KQhP).
+
+## Ground rules
+
+- **Fully separate from the ICT Asyst PSA** (the Australian business, ictasyst.com.au).
+  No shared database, logins, API links or credentials. The VM sits on the same
+  VLAN, so its firewall blocks the PSA hosts (`BLOCKED_HOSTS`).
+- Company: LKR only, not registered for VAT or SSCL (as of Nov 2026), 8 staff, Sampath Bank.
+- Cut-over date: **1 December 2026** (opening balances, open invoices, leave balances).
+- Tax rates are stored as dated settings, never hard-coded, and checked by an accountant before go-live.
+
+## What is in this repo
+
+| Path | What it does |
+| --- | --- |
+| `deploy/apps.json` | Apps baked into the image: ERPNext, Frappe HR, Sri Lanka localisation (all `version-16`) |
+| `deploy/ictasyst-lk.env.example` | Settings: passwords, site name, port, firewall networks, backup schedule |
+| `deploy/scripts/00-prepare-vm.sh` | Fresh Ubuntu VM: installs Docker, firewall (ufw + DOCKER-USER) |
+| `deploy/scripts/10-build-image.sh` | Builds the image with [frappe_docker](https://github.com/frappe/frappe_docker) (pinned commit) |
+| `deploy/scripts/20-start.sh` | Starts MariaDB, Redis, ERPNext, workers, scheduler and 6-hourly backups |
+| `deploy/scripts/30-create-site.sh` | Creates the site and installs the three apps |
+
+Coming next: an `ictasyst_lk` Frappe app for EPF 8%/12%, ETF 3%, APIT (via
+[lk-tax](https://github.com/ShalomHunukumbura/lk-tax)), allowances and bonuses,
+Sampath salary transfer file, and data import templates for the cut-over.
+
+## Install on the VM
+
+Suggested size: 4 vCPU, 8 GB RAM, 80 GB disk, Ubuntu 24.04 LTS.
+
+```bash
+git clone https://github.com/sean529/ictasyst.lk && cd ictasyst.lk
+cp deploy/ictasyst-lk.env.example deploy/ictasyst-lk.env
+nano deploy/ictasyst-lk.env          # passwords, networks, PSA host IPs in BLOCKED_HOSTS
+sudo deploy/scripts/00-prepare-vm.sh
+sudo deploy/scripts/10-build-image.sh
+sudo deploy/scripts/20-start.sh
+sudo deploy/scripts/30-create-site.sh
+```
+
+Then open `http://<vm-address>:8080`, log in as Administrator and run the setup
+wizard: country Sri Lanka, currency LKR, fiscal year 1 April to 31 March.
+
+Backups run inside the stack every 6 hours (`bench --site all backup`) and land in
+the `sites` volume. Copy them off the VM (for example to the NAS) as well.
+
+The site is served over plain HTTP on the LAN. For HTTPS, put it behind the data
+centre's reverse proxy, or switch `compose_files` in `deploy/scripts/lib.sh` to
+frappe_docker's `compose.https.yaml` once a public DNS name exists.
