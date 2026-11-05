@@ -1,0 +1,10 @@
+# syntax=docker/dockerfile:1
+# Adds this repo's ictasyst_lk app on top of the frappe_docker image built from apps.json.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER frappe
+WORKDIR /home/frappe/frappe-bench
+COPY --chown=frappe:0 apps/ictasyst_lk apps/ictasyst_lk
+# The configurator service rewrites sites/apps.txt from the apps folder at start-up.
+RUN ./env/bin/pip install --no-cache-dir -e apps/ictasyst_lk && chmod -R g=u apps/ictasyst_lk

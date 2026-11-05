@@ -26,11 +26,19 @@ Scoping and the open-source comparison: [scoping doc](https://claude.ai/artifact
 | `deploy/scripts/00-prepare-vm.sh` | Fresh Ubuntu VM: installs Docker, firewall (ufw + DOCKER-USER) |
 | `deploy/scripts/10-build-image.sh` | Builds the image with [frappe_docker](https://github.com/frappe/frappe_docker) (pinned commit) |
 | `deploy/scripts/20-start.sh` | Starts MariaDB, Redis, ERPNext, workers, scheduler and 6-hourly backups |
-| `deploy/scripts/30-create-site.sh` | Creates the site and installs the three apps |
+| `deploy/Containerfile` | Adds the `ictasyst_lk` app to the image |
+| `deploy/scripts/30-create-site.sh` | Creates the site and installs all four apps |
+| `apps/ictasyst_lk/` | Our payroll app: EPF 8%/12%, ETF 3%, APIT Table 01 via [lk-tax](https://github.com/ShalomHunukumbura/lk-tax), salary components, Sri Lanka leave policy ([details](apps/ictasyst_lk/README.md)) |
 
-Coming next: an `ictasyst_lk` Frappe app for EPF 8%/12%, ETF 3%, APIT (via
-[lk-tax](https://github.com/ShalomHunukumbura/lk-tax)), allowances and bonuses,
-Sampath salary transfer file, and data import templates for the cut-over.
+Payroll rule tests run without Frappe:
+
+```bash
+pip install lk-tax==0.1.0 pytest
+cd apps/ictasyst_lk && python -m pytest ictasyst_lk/tests
+```
+
+Still to come: the Sampath Bank salary transfer file and statement import mapping
+(waiting on sample files), and import templates for the 1 December cut-over.
 
 ## Install on the VM
 
@@ -48,6 +56,16 @@ sudo deploy/scripts/30-create-site.sh
 
 Then open `http://<vm-address>:8080`, log in as Administrator and run the setup
 wizard: country Sri Lanka, currency LKR, fiscal year 1 April to 31 March.
+
+After the wizard:
+
+1. Set the payable account on the EPF, ETF and APIT salary components (Salary Component, Accounts table).
+2. Create a Salary Structure from Basic Salary, Fixed Allowance and Transport Allowance;
+   EPF, ETF and APIT are added to every slip automatically.
+3. Assign the "Sri Lanka Standard" leave policy to each employee.
+4. Load the 2026/27 public and Poya holidays into a Holiday List from the government calendar.
+5. The company is not VAT- or SSCL-registered, so don't set the localisation app's
+   VAT/SSCL templates as defaults on sales invoices.
 
 Backups run inside the stack every 6 hours (`bench --site all backup`) and land in
 the `sites` volume. Copy them off the VM (for example to the NAS) as well.

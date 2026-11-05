@@ -1,0 +1,27 @@
+[project]
+name = "ictasyst_lk"
+authors = [{ name = "ICT Asyst LK" }]
+description = "Sri Lanka payroll and set-up for the ICT Asyst LK ERPNext site"
+requires-python = ">=3.12"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = [
+    # frappe, erpnext and hrms are installed and managed by bench.
+    # IRD-sourced Sri Lankan tax rules (MIT): https://github.com/ShalomHunukumbura/lk-tax
+    "lk-tax==0.1.0",
+]
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.0.0,<17.0.0"
+erpnext = ">=16.0.0,<17.0.0"
+hrms = ">=16.0.0,<17.0.0"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.format]
+indent-style = "tab"

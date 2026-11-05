@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Creates the ERPNext site and installs Frappe HR and the Sri Lanka app.
+# Creates the ERPNext site and installs Frappe HR, the Sri Lanka localisation
+# app and the ictasyst_lk payroll app.
 # Safe to run once; it stops if the site already exists.
 source "$(dirname "$0")/lib.sh"
 load_env
@@ -15,7 +16,8 @@ dc exec -T backend bench new-site "$SITE_NAME" \
   --admin-password "$ADMIN_PASSWORD" \
   --install-app erpnext \
   --install-app hrms \
-  --install-app erpnext_srilankan_localisation
+  --install-app erpnext_srilankan_localisation \
+  --install-app ictasyst_lk
 dc exec -T backend bench use "$SITE_NAME"
 dc exec -T backend bench --site "$SITE_NAME" set-config default_currency LKR
 
