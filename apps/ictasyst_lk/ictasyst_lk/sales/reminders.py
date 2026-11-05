@@ -22,6 +22,8 @@ def stage_due(days_overdue: int, stages: list[int], last_sent: int) -> int | Non
 
 
 def send_overdue_reminders():
+	if not frappe.db.exists("Email Account", {"default_outgoing": 1, "enable_outgoing": 1}):
+		return  # no outgoing email set up yet: nothing can be sent
 	companies = frappe.get_all(
 		"Company", filters={"lk_send_overdue_reminders": 1}, fields=["name", "lk_reminder_days"]
 	)
@@ -43,7 +45,13 @@ def send_overdue_reminders():
 			stage = stage_due(days, stages, inv.lk_last_reminder_stage or 0)
 			if not stage or not inv.contact_email:
 				continue
-			_send(inv, days)
+			try:
+				_send(inv, days)
+			except Exception:
+				# One bad invoice or address must not stop the rest.
+				frappe.db.rollback()
+				frappe.log_error(title=f"Overdue reminder failed for {inv.name}")
+				continue
 			frappe.db.set_value("Sales Invoice", inv.name, "lk_last_reminder_stage", stage, update_modified=False)
 			frappe.db.commit()
 
