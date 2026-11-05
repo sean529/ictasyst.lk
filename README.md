@@ -23,7 +23,7 @@ Scoping and the open-source comparison: [scoping doc](https://claude.ai/artifact
 | --- | --- |
 | `deploy/apps.json` | Apps baked into the image: ERPNext, Frappe HR, Sri Lanka localisation (all `version-16`) |
 | `deploy/ictasyst-lk.env.example` | Settings: passwords, site name, port, firewall networks, backup schedule |
-| `deploy/scripts/00-prepare-vm.sh` | Fresh Ubuntu VM: installs Docker, firewall (ufw + DOCKER-USER) |
+| `deploy/scripts/00-prepare-vm.sh` | Fresh Ubuntu VM: installs Docker, iptables firewall (LK-INPUT + DOCKER-USER, saved) |
 | `deploy/scripts/10-build-image.sh` | Builds the image with [frappe_docker](https://github.com/frappe/frappe_docker) (pinned commit) |
 | `deploy/scripts/20-start.sh` | Starts MariaDB, Redis, ERPNext, workers, scheduler and 6-hourly backups |
 | `deploy/Containerfile` | Adds the `ictasyst_lk` app to the image |

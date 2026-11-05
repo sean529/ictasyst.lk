@@ -10,43 +10,48 @@ if ! command -v docker >/dev/null; then
   curl -fsSL https://get.docker.com | sh
 fi
 apt-get update -qq
-apt-get install -y -qq git ufw
-
-ufw --force reset
-ufw default deny incoming
-ufw default allow outgoing
+# iptables-persistent removes ufw on Ubuntu, so the firewall is plain iptables only.
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git iptables-persistent
+command -v ufw >/dev/null && { ufw --force disable || true; }
 
 IFS=',' read -ra blocked <<<"${BLOCKED_HOSTS:-}"
-for h in "${blocked[@]}"; do
-  [[ -n "$h" ]] && ufw deny from "$h"
-done
 IFS=',' read -ra admins <<<"$ADMIN_CIDRS"
-for c in "${admins[@]}"; do
-  ufw allow from "$c" to any port 22 proto tcp
-done
 IFS=',' read -ra allowed <<<"$ALLOWED_CIDRS"
-for c in "${allowed[@]}"; do
-  ufw allow from "$c" to any port "$HTTP_PUBLISH_PORT" proto tcp
-done
-ufw --force enable
-ufw status verbose
 
-# Docker publishes ports through iptables and bypasses ufw's INPUT rules,
-# so repeat the same policy in the DOCKER-USER chain.
-iptables -F DOCKER-USER 2>/dev/null || iptables -N DOCKER-USER
+# Host ports (SSH): chain LK-INPUT, hooked first in INPUT.
+iptables -N LK-INPUT 2>/dev/null || iptables -F LK-INPUT
+iptables -C INPUT -j LK-INPUT 2>/dev/null || iptables -I INPUT 1 -j LK-INPUT
+iptables -A LK-INPUT -i lo -j RETURN
+iptables -A LK-INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+for h in "${blocked[@]}"; do
+  [[ -n "$h" ]] && iptables -A LK-INPUT -s "$h" -j DROP
+done
+iptables -A LK-INPUT -p icmp -j RETURN
+for c in "${admins[@]}"; do
+  [[ -n "$c" ]] && iptables -A LK-INPUT -s "$c" -p tcp --dport 22 -j RETURN
+done
+iptables -A LK-INPUT -i docker0 -j RETURN
+iptables -A LK-INPUT -i br-+ -j RETURN
+iptables -A LK-INPUT -j DROP
+
+# Published container ports bypass INPUT, so repeat the policy in DOCKER-USER.
+# Docker matches the container port here (after DNAT), not the published one.
+iptables -N DOCKER-USER 2>/dev/null || iptables -F DOCKER-USER
 iptables -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
 for h in "${blocked[@]}"; do
   [[ -n "$h" ]] && iptables -A DOCKER-USER -s "$h" -j DROP
 done
-for c in "${allowed[@]}"; do
-  iptables -A DOCKER-USER -s "$c" -p tcp --dport "${NGINX_LISTEN_PORT:-8080}" -j RETURN
+iptables -A DOCKER-USER -i docker0 -j RETURN
+iptables -A DOCKER-USER -i br-+ -j RETURN
+for c in "${allowed[@]}" "${admins[@]}"; do
+  [[ -n "$c" ]] && iptables -A DOCKER-USER -s "$c" -p tcp --dport "${NGINX_LISTEN_PORT:-8080}" -j RETURN
 done
-iptables -A DOCKER-USER -i lo -j RETURN
-iptables -A DOCKER-USER -s 172.16.0.0/12 -j RETURN
-iptables -A DOCKER-USER -m conntrack --ctstate NEW -p tcp --dport "${NGINX_LISTEN_PORT:-8080}" -j DROP
+iptables -A DOCKER-USER -m conntrack --ctstate NEW -j DROP
 iptables -A DOCKER-USER -j RETURN
-apt-get install -y -qq iptables-persistent
+
 netfilter-persistent save
+iptables -S LK-INPUT
+iptables -S DOCKER-USER
 
 fetch_frappe_docker
 echo "VM ready. Next: deploy/scripts/10-build-image.sh"
