@@ -20,3 +20,15 @@ APIT on it must be entered as an Additional Salary on the "APIT (One-off)" compo
 
 On install it also creates the salary components and a "Sri Lanka Standard" leave
 policy (Annual 14, Casual 7, Sick 7 days). Rates live in `ictasyst_lk/payroll/rules.py`.
+
+## Sampath Bank
+
+- **Statement import:** on a company Bank Account, click **Import Sampath Statement**
+  and upload the `.txt` statement from Sampath online banking. Lines become Bank
+  Transactions for the Bank Reconciliation Tool; re-uploading skips lines already in.
+  Export a full date range, not only "Last 10 Transactions".
+- **Salary file:** on a submitted Payroll Entry, **Bank > Sampath Salary File** downloads
+  a CSV of net pay per employee (columns as in Sampath's batch transfer view, remark
+  like `DEC26SAL`). Fill each employee's Bank Code, account number and name on the
+  Employee record first. Check the columns against Sampath's upload template before
+  the first live run.

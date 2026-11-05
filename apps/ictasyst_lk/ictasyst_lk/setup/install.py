@@ -28,6 +28,27 @@ CUSTOM_FIELDS = {
 			"depends_on": "lk_epf_etf_applicable",
 			"description": "Optional. No EPF/ETF on salary slips ending before this date, e.g. during training months.",
 		},
+		{
+			"fieldname": "lk_bank_code",
+			"label": "Bank Code (CEFT)",
+			"fieldtype": "Data",
+			"length": 4,
+			"insert_after": "lk_epf_etf_from",
+			"description": "4-digit code of the employee's bank, e.g. 7278 Sampath, 7056 Commercial, 7135 People's, 7162 Nations Trust.",
+		},
+		{
+			"fieldname": "lk_bank_branch_code",
+			"label": "Bank Branch Code",
+			"fieldtype": "Data",
+			"insert_after": "lk_bank_code",
+		},
+		{
+			"fieldname": "lk_bank_account_name",
+			"label": "Name on Bank Account",
+			"fieldtype": "Data",
+			"insert_after": "lk_bank_branch_code",
+			"description": "As the bank holds it. Defaults to the employee name.",
+		},
 	],
 	"Salary Component": [
 		{

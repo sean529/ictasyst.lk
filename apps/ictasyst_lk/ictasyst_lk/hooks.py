@@ -18,3 +18,8 @@ regional_overrides = {
 		"hrms.payroll.doctype.salary_slip.salary_slip.apply_regional_employer_contributions": "ictasyst_lk.payroll.salary_slip.apply_employer_contributions",
 	}
 }
+
+doctype_js = {
+	"Bank Account": "public/js/bank_account.js",
+	"Payroll Entry": "public/js/payroll_entry.js",
+}

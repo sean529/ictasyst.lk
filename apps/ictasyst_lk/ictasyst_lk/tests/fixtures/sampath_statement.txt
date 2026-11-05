@@ -1,0 +1,18 @@
+                  Statement of Account Number  :  000000001234
+________________________________________________________________________________
+                               Statement Criteria 
+                    (Amounts are given in account currency)
+
+Last 10 Transactions
+
+----------------------------------------------------------------------------------------------------------------------------------------
+
+Txn Date             Debit           Credit  Cheque No  Transaction Type     Description                                       	
+----------------------------------------------------------------------------------------------------------------------------------------
+03/11/2026                       125,000.00             Transfer            Inv 0001 from Example Client                      
+02/11/2026        1,500.00                              Service Charge      FEE:TEST_CHG_02112026                             
+01/11/2026      250,000.00                   000123     Cheque              Supplier payment                                  
+01/11/2026           50.00                              Transfer            SVC-TEST-COMMISSION                               
+01/11/2026           50.00                              Transfer            SVC-TEST-COMMISSION                               
+31/10/2026                        22,800.00             Cash Deposit        099                                               
+
