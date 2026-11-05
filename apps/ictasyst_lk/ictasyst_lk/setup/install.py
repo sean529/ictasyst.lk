@@ -4,6 +4,31 @@ import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 CUSTOM_FIELDS = {
+	"Employee": [
+		{
+			"fieldname": "lk_payroll_section",
+			"label": "Sri Lanka Payroll",
+			"fieldtype": "Section Break",
+			"insert_after": "payroll_cost_center",
+			"collapsible": 1,
+		},
+		{
+			"fieldname": "lk_epf_etf_applicable",
+			"label": "EPF/ETF applies",
+			"fieldtype": "Check",
+			"default": "1",
+			"insert_after": "lk_payroll_section",
+			"description": "Untick for staff with no EPF/ETF, such as contract staff.",
+		},
+		{
+			"fieldname": "lk_epf_etf_from",
+			"label": "EPF/ETF from",
+			"fieldtype": "Date",
+			"insert_after": "lk_epf_etf_applicable",
+			"depends_on": "lk_epf_etf_applicable",
+			"description": "Optional. No EPF/ETF on salary slips ending before this date, e.g. during training months.",
+		},
+	],
 	"Salary Component": [
 		{
 			"fieldname": "lk_epf_applicable",

@@ -42,8 +42,18 @@ class PayrollResult:
 	apit: Decimal
 
 
-def calculate(earnings: list[Earning], pay_date: date | str) -> PayrollResult:
-	epf_base = sum((_money(e.amount) for e in earnings if e.epf_applicable), Decimal(0))
+def epf_applies(pay_date: date | str, enabled: bool = True, start: date | str | None = None) -> bool:
+	"""EPF/ETF is off for an employee HR has opted out (e.g. contract staff), and
+	until their start date (e.g. after training months), judged by the pay date."""
+	if not enabled:
+		return False
+	if start:
+		return str(pay_date)[:10] >= str(start)[:10]
+	return True
+
+
+def calculate(earnings: list[Earning], pay_date: date | str, epf: bool = True) -> PayrollResult:
+	epf_base = sum((_money(e.amount) for e in earnings if e.epf_applicable), Decimal(0)) if epf else Decimal(0)
 	regular = sum(
 		(_money(e.amount) for e in earnings if e.tax_applicable and not e.one_off), Decimal(0)
 	)

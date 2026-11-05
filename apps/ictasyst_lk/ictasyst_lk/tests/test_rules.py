@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from ictasyst_lk.payroll.rules import Earning, calculate
+from ictasyst_lk.payroll.rules import Earning, calculate, epf_applies
 
 D = Decimal
 
@@ -53,3 +53,16 @@ def test_bonus_left_out_of_table_01():
 def test_non_taxable_earning_ignored_for_apit():
 	r = calculate([Earning(D("200000")), Earning(D("50000"), tax_applicable=False)], "2026-11-30")
 	assert r.apit_regular_earnings == D("200000.00")
+
+
+def test_epf_off_for_opted_out_employee_keeps_apit():
+	r = calculate([Earning(D("350000"), epf_applicable=True)], "2026-11-30", epf=False)
+	assert (r.epf_employee, r.epf_employer, r.etf_employer) == (D("0"), D("0"), D("0"))
+	assert r.apit == D("32500.00")
+
+
+def test_epf_starts_after_training():
+	assert not epf_applies("2026-12-31", True, "2027-01-01")
+	assert epf_applies("2027-01-31", True, "2027-01-01")
+	assert epf_applies("2027-01-31", True, None)
+	assert not epf_applies("2027-01-31", False, None)

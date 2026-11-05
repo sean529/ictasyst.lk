@@ -46,7 +46,11 @@ def _result(slip) -> rules.PayrollResult:
 	cached = getattr(slip, "_lk_payroll", None)
 	if cached and cached[0] == key:
 		return cached[1]
-	result = rules.calculate(_earnings(slip), slip.end_date)
+	emp = frappe.db.get_value(
+		"Employee", slip.employee, ["lk_epf_etf_applicable", "lk_epf_etf_from"], as_dict=True
+	) or frappe._dict(lk_epf_etf_applicable=1)
+	epf = rules.epf_applies(slip.end_date, bool(emp.lk_epf_etf_applicable), emp.lk_epf_etf_from)
+	result = rules.calculate(_earnings(slip), slip.end_date, epf=epf)
 	slip._lk_payroll = (key, result)
 	return result
 
