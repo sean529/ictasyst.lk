@@ -1,0 +1,6 @@
+<p>Dear {{ customer_name }},</p>
+<p>Our records show that invoice <strong>{{ name }}</strong> for {{ frappe.format(outstanding_amount, {"fieldtype": "Currency", "options": "currency"}, doc=frappe._dict(currency=currency)) }}
+was due on {{ frappe.format(due_date, {"fieldtype": "Date"}) }} and is now {{ days_overdue }} days overdue.
+A copy is attached.</p>
+<p>If you have already paid, thank you, and please ignore this email. Otherwise, please arrange payment at your earliest convenience.</p>
+<p>Kind regards,<br>{{ company }}</p>

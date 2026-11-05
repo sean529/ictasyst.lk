@@ -32,3 +32,14 @@ policy (Annual 14, Casual 7, Sick 7 days). Rates live in `ictasyst_lk/payroll/ru
   like `DEC26SAL`). Fill each employee's Bank Code, account number and name on the
   Employee record first. Check the columns against Sampath's upload template before
   the first live run.
+
+## Sales and HR set-up
+
+Also created on install:
+
+- Print formats **ICT Asyst LK Invoice** and **ICT Asyst LK Quotation** (marked
+  "Not registered for VAT", with the default company bank account for payment)
+- Email template **LK Payment Reminder** and a daily job that emails overdue invoices
+  when the Company's **Send overdue reminders** box is ticked (off by default)
+- Onboarding and offboarding templates with Sri Lankan steps (NIC, EPF number,
+  bank code, gratuity check, certificate of service)

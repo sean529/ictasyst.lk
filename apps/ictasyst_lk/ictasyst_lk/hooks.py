@@ -23,3 +23,7 @@ doctype_js = {
 	"Bank Account": "public/js/bank_account.js",
 	"Payroll Entry": "public/js/payroll_entry.js",
 }
+
+scheduler_events = {
+	"daily": ["ictasyst_lk.sales.reminders.send_overdue_reminders"],
+}

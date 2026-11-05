@@ -37,8 +37,11 @@ pip install lk-tax==0.1.0 pytest
 cd apps/ictasyst_lk && python -m pytest ictasyst_lk/tests
 ```
 
-Still to come: the Sampath Bank salary transfer file and statement import mapping
-(waiting on sample files), and import templates for the 1 December cut-over.
+Cut-over steps and import templates for 1 December 2026: [cutover/](cutover/README.md).
+
+Sampath Bank files are uploaded by hand: the statement on the Bank Account
+(**Import Sampath Statement**), and the salary file downloaded from a Payroll Entry
+(**Bank > Sampath Salary File**) and uploaded to Sampath online banking.
 
 ## Install on the VM
 
@@ -64,7 +67,15 @@ After the wizard:
    EPF, ETF and APIT are added to every slip automatically.
 3. Assign the "Sri Lanka Standard" leave policy to each employee.
 4. Load the 2026/27 public and Poya holidays into a Holiday List from the government calendar.
-5. The company is not VAT- or SSCL-registered, so don't set the localisation app's
+5. Set **ICT Asyst LK Invoice** and **ICT Asyst LK Quotation** as the default print
+   formats (Customize Form), and add the company's Sampath account as the default
+   company Bank Account so its details print on invoices.
+6. Recurring invoices: on a submitted invoice, **Create > Auto Repeat**, monthly,
+   with "Notify by email" ticked to send each new invoice to the customer.
+7. Overdue reminders: on the Company, tick **Send overdue reminders** (Sri Lanka
+   settings). Customers then get an email 1, 7, 14 and 30 days after the due date.
+   Outgoing email must be set up first (Email Account).
+8. The company is not VAT- or SSCL-registered, so don't set the localisation app's
    VAT/SSCL templates as defaults on sales invoices.
 
 Backups run inside the stack every 6 hours (`bench --site all backup`) and land in

@@ -1,9 +1,49 @@
 """Creates the Sri Lankan payroll set-up. Safe to run again: it only adds what is missing."""
 
+from pathlib import Path
+
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+TEMPLATES = Path(__file__).resolve().parent.parent / "templates_print"
+
 CUSTOM_FIELDS = {
+	"Company": [
+		{
+			"fieldname": "lk_settings_section",
+			"label": "Sri Lanka settings",
+			"fieldtype": "Section Break",
+			"insert_after": "default_currency",
+			"collapsible": 1,
+		},
+		{
+			"fieldname": "lk_send_overdue_reminders",
+			"label": "Send overdue reminders",
+			"fieldtype": "Check",
+			"default": "0",
+			"insert_after": "lk_settings_section",
+			"description": "Emails customers about overdue invoices once a day, with the invoice attached.",
+		},
+		{
+			"fieldname": "lk_reminder_days",
+			"label": "Reminder days after due date",
+			"fieldtype": "Data",
+			"default": "1,7,14,30",
+			"insert_after": "lk_send_overdue_reminders",
+			"depends_on": "lk_send_overdue_reminders",
+		},
+	],
+	"Sales Invoice": [
+		{
+			"fieldname": "lk_last_reminder_stage",
+			"label": "Last reminder sent (days overdue)",
+			"fieldtype": "Int",
+			"insert_after": "due_date",
+			"read_only": 1,
+			"no_copy": 1,
+			"allow_on_submit": 1,
+		},
+	],
 	"Employee": [
 		{
 			"fieldname": "lk_payroll_section",
@@ -102,10 +142,88 @@ def after_migrate():
 	setup()
 
 
+ONBOARDING = [
+	("Signed appointment letter and job description", "HR Manager", 0),
+	("Copy of NIC and birth certificate", "HR Manager", 1),
+	("Bank details: account no., bank and branch code, name on account", "HR Manager", 1),
+	("EPF member number, or EPF registration form for first job", "HR Manager", 0),
+	("Set EPF/ETF option and start date on the employee record", "HR Manager", 0),
+	("Assign salary structure and Sri Lanka Standard leave policy", "HR Manager", 0),
+	("Laptop, accounts and email set up", "System Manager", 0),
+	("Emergency contact details", "HR Manager", 0),
+]
+SEPARATION = [
+	("Resignation or termination letter on file", "HR Manager", 0),
+	("Exit interview", "HR Manager", 0),
+	("Return laptop, access cards and other assets", "HR Manager", 0),
+	("Disable email and system accounts", "System Manager", 0),
+	("Final salary with leave encashment (Full and Final Statement)", "HR Manager", 0),
+	("Gratuity if 5+ years of service", "HR Manager", 0),
+	("EPF/ETF records and certificate of service", "HR Manager", 0),
+]
+
+
 def setup():
 	create_custom_fields(CUSTOM_FIELDS, update=True)
 	create_salary_components()
 	create_leave_policy()
+	create_print_formats()
+	create_email_template()
+	create_boarding_templates()
+
+
+def create_print_formats():
+	html = (TEMPLATES / "sales_invoice.html").read_text()
+	for name, doctype in (("ICT Asyst LK Invoice", "Sales Invoice"), ("ICT Asyst LK Quotation", "Quotation")):
+		if frappe.db.exists("Print Format", name):
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "Print Format",
+				"name": name,
+				"doc_type": doctype,
+				"module": "ICT Asyst LK",
+				"standard": "No",
+				"custom_format": 1,
+				"print_format_type": "Jinja",
+				"html": html,
+			}
+		).insert(ignore_permissions=True)
+
+
+def create_email_template():
+	from ictasyst_lk.sales.reminders import TEMPLATE
+
+	if frappe.db.exists("Email Template", TEMPLATE):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "Email Template",
+			"name": TEMPLATE,
+			"subject": "Payment reminder: invoice {{ name }} is overdue",
+			"use_html": 1,
+			"response_html": (TEMPLATES / "payment_reminder.html").read_text(),
+		}
+	).insert(ignore_permissions=True)
+
+
+def create_boarding_templates():
+	for doctype, title, rows in (
+		("Employee Onboarding Template", "Standard onboarding (Sri Lanka)", ONBOARDING),
+		("Employee Separation Template", "Standard offboarding (Sri Lanka)", SEPARATION),
+	):
+		if frappe.db.exists(doctype, {"title": title}):
+			continue
+		frappe.get_doc(
+			{
+				"doctype": doctype,
+				"title": title,
+				"activities": [
+					{"activity_name": name, "role": role, "required_for_employee_creation": required}
+					for name, role, required in rows
+				],
+			}
+		).insert(ignore_permissions=True)
 
 
 def create_salary_components():

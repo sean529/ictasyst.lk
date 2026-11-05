@@ -1,0 +1,57 @@
+{%- set bank = frappe.db.get_value("Bank Account", {"company": doc.company, "is_company_account": 1, "is_default": 1}, ["bank", "account_name", "bank_account_no", "branch_code"], as_dict=True) -%}
+<div style="font-size: 10pt;">
+  <table style="width:100%; margin-bottom: 16px;">
+    <tr>
+      <td style="vertical-align: top;">
+        <h2 style="margin:0;">{{ doc.company }}</h2>
+        <div>{{ frappe.db.get_value("Company", doc.company, "tax_id") and ("TIN: " ~ frappe.db.get_value("Company", doc.company, "tax_id")) or "" }}</div>
+      </td>
+      <td style="text-align:right; vertical-align: top;">
+        <h2 style="margin:0;">{{ _("INVOICE") if doc.doctype == "Sales Invoice" else _("QUOTATION") }}</h2>
+        <div>{{ _("No.") }} {{ doc.name }}</div>
+        <div>{{ _("Date") }}: {{ frappe.format(doc.posting_date if doc.doctype == "Sales Invoice" else doc.transaction_date, {"fieldtype": "Date"}) }}</div>
+        {% if doc.doctype == "Sales Invoice" %}<div>{{ _("Due") }}: {{ frappe.format(doc.due_date, {"fieldtype": "Date"}) }}</div>{% else %}<div>{{ _("Valid until") }}: {{ frappe.format(doc.valid_till, {"fieldtype": "Date"}) }}</div>{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <div style="margin-bottom: 16px;">
+    <strong>{{ _("Bill to") }}</strong><br>
+    {{ doc.customer_name or doc.party_name }}<br>
+    {{ doc.address_display or "" }}
+  </div>
+
+  <table class="table table-bordered" style="width:100%;">
+    <thead>
+      <tr><th>#</th><th>{{ _("Description") }}</th><th style="text-align:right;">{{ _("Qty") }}</th><th style="text-align:right;">{{ _("Rate") }}</th><th style="text-align:right;">{{ _("Amount") }}</th></tr>
+    </thead>
+    <tbody>
+      {% for item in doc.items %}
+      <tr>
+        <td>{{ item.idx }}</td>
+        <td><strong>{{ item.item_name }}</strong>{% if item.description and item.description != item.item_name %}<br>{{ item.description }}{% endif %}</td>
+        <td style="text-align:right;">{{ item.get_formatted("qty") }}</td>
+        <td style="text-align:right;">{{ item.get_formatted("rate") }}</td>
+        <td style="text-align:right;">{{ item.get_formatted("amount") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <table style="width: 45%; margin-left: auto;">
+    <tr><td>{{ _("Total") }}</td><td style="text-align:right;">{{ doc.get_formatted("total") }}</td></tr>
+    {% if doc.discount_amount %}<tr><td>{{ _("Discount") }}</td><td style="text-align:right;">- {{ doc.get_formatted("discount_amount") }}</td></tr>{% endif %}
+    <tr><td><strong>{{ _("Amount due") if doc.doctype == "Sales Invoice" else _("Grand total") }}</strong></td><td style="text-align:right;"><strong>{{ doc.get_formatted("rounded_total" if doc.rounded_total else "grand_total") }}</strong></td></tr>
+  </table>
+  <p>{{ doc.in_words or "" }}</p>
+
+  {% if bank %}
+  <div style="margin-top: 16px;">
+    <strong>{{ _("Pay by bank transfer") }}</strong><br>
+    {{ bank.account_name }}, {{ bank.bank }}{% if bank.branch_code %} ({{ _("branch") }} {{ bank.branch_code }}){% endif %}<br>
+    {{ _("Account no.") }} {{ bank.bank_account_no }}. {{ _("Please quote") }} {{ doc.name }}.
+  </div>
+  {% endif %}
+  {% if doc.terms %}<div style="margin-top: 16px;">{{ doc.terms }}</div>{% endif %}
+  <p style="margin-top: 16px; color: #666;">{{ _("Not registered for VAT.") }}</p>
+</div>
