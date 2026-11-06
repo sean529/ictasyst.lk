@@ -168,14 +168,28 @@ def setup():
 	create_salary_components()
 	create_leave_policy()
 	create_print_formats()
+	set_default_print_formats()
+	create_invoice_series()
 	create_email_template()
 	create_boarding_templates()
 
 
+def invoice_html() -> str:
+	import base64
+
+	logo = base64.b64encode((TEMPLATES / "logo.png").read_bytes()).decode()
+	return (TEMPLATES / "sales_invoice.html").read_text().replace(
+		"LOGO_DATA_URI", f"data:image/png;base64,{logo}"
+	)
+
+
 def create_print_formats():
-	html = (TEMPLATES / "sales_invoice.html").read_text()
+	"""Kept in step with the repo: edit templates_print/sales_invoice.html, then bench migrate."""
+	html = invoice_html()
 	for name, doctype in (("ICT Asyst LK Invoice", "Sales Invoice"), ("ICT Asyst LK Quotation", "Quotation")):
 		if frappe.db.exists("Print Format", name):
+			if frappe.db.get_value("Print Format", name, "html") != html:
+				frappe.db.set_value("Print Format", name, "html", html)
 			continue
 		frappe.get_doc(
 			{
@@ -271,3 +285,34 @@ def create_leave_policy():
 	).insert(ignore_permissions=True)
 	if policy.meta.is_submittable:
 		policy.submit()
+
+
+INVOICE_SERIES = "INV-.######"
+# The old system's last invoice was INV-000244; ERPNext continues from INV-000250.
+INVOICE_FIRST_NUMBER = 250
+
+
+def set_default_print_formats():
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	for doctype, name in (("Sales Invoice", "ICT Asyst LK Invoice"), ("Quotation", "ICT Asyst LK Quotation")):
+		if frappe.get_meta(doctype).default_print_format != name:
+			make_property_setter(doctype, None, "default_print_format", name, "Data", for_doctype=True)
+
+
+def create_invoice_series():
+	"""Sales Invoices named INV-000250, INV-000251, ... Never moves the counter backwards."""
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	options = (frappe.get_meta("Sales Invoice").get_field("naming_series").options or "").split("\n")
+	if options[0] != INVOICE_SERIES:
+		options = [INVOICE_SERIES] + [o for o in options if o and o != INVOICE_SERIES]
+		make_property_setter("Sales Invoice", "naming_series", "options", "\n".join(options), "Text")
+		make_property_setter("Sales Invoice", "naming_series", "default", INVOICE_SERIES, "Text")
+
+	prefix = INVOICE_SERIES.split(".")[0]
+	current = frappe.db.get_value("Series", prefix, "current", order_by="name")
+	if current is None:
+		frappe.db.sql("insert into `tabSeries` (name, current) values (%s, %s)", (prefix, INVOICE_FIRST_NUMBER - 1))
+	elif int(current) < INVOICE_FIRST_NUMBER - 1:
+		frappe.db.sql("update `tabSeries` set current = %s where name = %s", (INVOICE_FIRST_NUMBER - 1, prefix))
