@@ -74,7 +74,9 @@ After the wizard:
    with "Notify by email" ticked to send each new invoice to the customer.
 7. Overdue reminders: on the Company, tick **Send overdue reminders** (Sri Lanka
    settings). Customers then get an email 1, 7, 14 and 30 days after the due date.
-   Outgoing email must be set up first (Email Account).
+   Outgoing email must be set up first: Email Account for accounts@ictasyst.lk on
+   smtp-relay.brevo.com:587 (TLS), with the Brevo SMTP key as password. The site
+   needs `smtp_no_ehlo_after_auth = 1` (set by 30-create-site.sh) or Brevo rejects mail.
 8. The company is not VAT- or SSCL-registered, so don't set the localisation app's
    VAT/SSCL templates as defaults on sales invoices.
 

@@ -20,6 +20,8 @@ dc exec -T backend bench new-site "$SITE_NAME" \
   --install-app ictasyst_lk
 dc exec -T backend bench use "$SITE_NAME"
 dc exec -T backend bench --site "$SITE_NAME" set-config default_currency LKR
+# Brevo SMTP relay drops the login if the client sends EHLO again after AUTH.
+dc exec -T backend bench --site "$SITE_NAME" set-config -p smtp_no_ehlo_after_auth 1
 
 echo "Site ready at http://<vm-address>:$HTTP_PUBLISH_PORT (log in as Administrator)."
 echo "Run the setup wizard: country Sri Lanka, currency LKR, fiscal year 1 Apr to 31 Mar."
