@@ -25,5 +25,9 @@ doctype_js = {
 }
 
 scheduler_events = {
-	"daily": ["ictasyst_lk.sales.reminders.send_overdue_reminders"],
+	"daily": [
+		"ictasyst_lk.sales.reminders.send_overdue_reminders",
+		"ictasyst_lk.hr.entra_sync.run",
+	],
+	"weekly": ["ictasyst_lk.hr.entra_sync.weekly_hr_list"],
 }

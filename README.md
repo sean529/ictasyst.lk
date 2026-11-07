@@ -77,6 +77,13 @@ After the wizard:
    Outgoing email must be set up first: Email Account for accounts@ictasyst.lk on
    smtp-relay.brevo.com:587 (TLS), with the Brevo SMTP key as password. The site
    needs `smtp_no_ehlo_after_auth = 1` (set by 30-create-site.sh) or Brevo rejects mail.
+9. Staff from Microsoft 365: every enabled @codexlk.com account becomes an Employee
+   (daily, read-only Graph sync in `ictasyst_lk/hr/entra_sync.py`), with a self-service
+   login matched by Microsoft sign-in. Needs the Entra app (Office 365 Social Login Key,
+   plus Graph `User.Read.All` application permission) and
+   `bench --site <site> set-config lk_entra_tenant_id <tenant id>`. New records get a
+   placeholder gender and birth date and are listed to HR Managers weekly; people
+   disabled in Microsoft are flagged, never set to Left.
 8. The company is not VAT- or SSCL-registered, so don't set the localisation app's
    VAT/SSCL templates as defaults on sales invoices.
 
