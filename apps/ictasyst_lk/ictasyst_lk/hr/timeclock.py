@@ -87,3 +87,46 @@ def plan(events: list[dict], tz: str, now: dt.datetime, last_type: dict[str, str
 		device = " ".join(str(x) for x in (ev.get("device"), ev.get("event")) if x)[:140]
 		rows.append({"index": i, "employee": employee, "log_type": log_type, "time": when, "device_id": device})
 	return rows, sorted(skipped)
+
+
+# ---- app and website totals (ActivityWatch) ----
+
+MAX_ITEMS = 50
+MIN_SECONDS = 60
+
+
+def site_domain(value: str) -> str:
+	"""Keep only the host of a web address, so paths and query strings never reach the server."""
+	value = str(value or "").strip().lower()
+	if "://" in value:
+		value = value.split("://", 1)[1]
+	value = value.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].rsplit("@", 1)[-1].split(":", 1)[0]
+	return value[4:] if value.startswith("www.") else value
+
+
+def usage_items(apps, sites) -> list[dict]:
+	"""Daily totals -> child rows. Merges duplicates, drops under a minute, keeps the top 50 of each kind."""
+	rows = []
+	for kind, entries, clean in (("App", apps, lambda v: str(v or "").strip()), ("Website", sites, site_domain)):
+		totals: dict[str, float] = {}
+		for e in entries or []:
+			if not isinstance(e, dict):
+				continue
+			name = clean(e.get("name"))[:140]
+			try:
+				seconds = min(max(float(e.get("seconds") or 0), 0), 86400)
+			except (TypeError, ValueError):
+				continue
+			if name:
+				totals[name] = totals.get(name, 0) + seconds
+		top = sorted(((s, n) for n, s in totals.items() if s >= MIN_SECONDS), key=lambda x: (-x[0], x[1]))
+		rows += [{"kind": kind, "item": n, "minutes": round(s / 60, 1)} for s, n in top[:MAX_ITEMS]]
+	return rows
+
+
+def usage_date(value, today: dt.date) -> dt.date | None:
+	try:
+		day = dt.date.fromisoformat(str(value)[:10])
+	except ValueError:
+		return None
+	return day if today - dt.timedelta(days=MAX_AGE_DAYS) <= day <= today + dt.timedelta(days=1) else None

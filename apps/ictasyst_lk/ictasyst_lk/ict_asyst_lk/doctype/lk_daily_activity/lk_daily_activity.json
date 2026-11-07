@@ -1,0 +1,107 @@
+{
+ "doctype": "DocType",
+ "name": "LK Daily Activity",
+ "module": "ICT Asyst LK",
+ "custom": 0,
+ "istable": 0,
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "title_field": "employee_name",
+ "sort_field": "date",
+ "sort_order": "DESC",
+ "modified": "2026-11-07 12:00:00.000000",
+ "creation": "2026-11-07 12:00:00.000000",
+ "description": "Daily totals per app and website from the Windows timeclock agent (ActivityWatch). Written by the agent; window titles and full addresses stay on the PC.",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "date",
+  "column_break_1",
+  "device",
+  "active_minutes",
+  "section_items",
+  "items"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Employee Name",
+   "fetch_from": "employee.employee_name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "date",
+   "fieldtype": "Date",
+   "label": "Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "device",
+   "fieldtype": "Data",
+   "label": "Computer",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "active_minutes",
+   "fieldtype": "Float",
+   "label": "Active minutes",
+   "precision": "1",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Time with keyboard or mouse use"
+  },
+  {
+   "fieldname": "section_items",
+   "fieldtype": "Section Break",
+   "label": "Apps and websites"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "LK Activity Item",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "delete": 1,
+   "create": 1
+  },
+  {
+   "role": "HR Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ]
+}

@@ -66,3 +66,35 @@ def test_employees_tracked_separately():
 	events = [ev("logon", "2026-11-07T03:30:00Z", "A"), ev("logon", "2026-11-07T03:31:00Z", "B")]
 	rows, _ = plan(events, TZ, NOW, {})
 	assert [r["employee"] for r in rows] == ["A", "B"]
+
+
+def test_site_domain_drops_path_and_query():
+	from ictasyst_lk.hr.timeclock import site_domain
+
+	assert site_domain("https://www.Example.com:443/a/b?x=1#y") == "example.com"
+	assert site_domain("mail.google.com") == "mail.google.com"
+	assert site_domain("https://user:pw@intranet.local/x") == "intranet.local"
+
+
+def test_usage_items_merge_filter_and_cap():
+	from ictasyst_lk.hr.timeclock import usage_items
+
+	apps = [{"name": "chrome.exe", "seconds": 600}, {"name": "chrome.exe", "seconds": 300},
+		{"name": "notepad.exe", "seconds": 30}, {"name": "", "seconds": 900}, {"name": "x", "seconds": "bad"}]
+	sites = [{"name": "https://docs.google.com/doc/1", "seconds": 120}, {"name": "docs.google.com", "seconds": 60}]
+	assert usage_items(apps, sites) == [
+		{"kind": "App", "item": "chrome.exe", "minutes": 15.0},
+		{"kind": "Website", "item": "docs.google.com", "minutes": 3.0},
+	]
+	many = [{"name": f"app{i}", "seconds": 100 + i} for i in range(80)]
+	assert len(usage_items(many, [])) == 50
+
+
+def test_usage_date_range():
+	from ictasyst_lk.hr.timeclock import usage_date
+
+	today = dt.date(2026, 11, 7)
+	assert usage_date("2026-11-06", today) == dt.date(2026, 11, 6)
+	assert usage_date("2026-11-08", today) == dt.date(2026, 11, 8)  # PC a time zone ahead
+	assert usage_date("2026-12-01", today) is None
+	assert usage_date("junk", today) is None

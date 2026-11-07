@@ -5,7 +5,7 @@ import datetime as dt
 import frappe
 from frappe.utils import get_system_timezone, now_datetime
 
-from ictasyst_lk.hr.timeclock import AGENT_ROLE, MAX_BATCH, plan, to_local
+from ictasyst_lk.hr.timeclock import AGENT_ROLE, MAX_BATCH, plan, to_local, usage_date, usage_items
 
 
 def _safe_local(value, tz):
@@ -90,3 +90,50 @@ def log_events(events=None):
 	}
 
 
+
+
+@frappe.whitelist(methods=["POST"])
+def log_usage(days=None):
+	"""Store daily app and website totals. Each day sent replaces that day's record for the PC.
+
+	days: [{"email", "device", "date": "YYYY-MM-DD", "active_seconds",
+	        "apps": [{"name", "seconds"}], "sites": [{"name", "seconds"}]}]
+	"""
+	frappe.only_for(AGENT_ROLE)
+	if isinstance(days, str):
+		days = frappe.parse_json(days)
+	if not isinstance(days, list):
+		frappe.throw("days must be a list")
+	days = [d for d in days[:14] if isinstance(d, dict)]
+
+	emails = {str(d.get("email") or "").strip().lower() for d in days} - {""}
+	by_email = _employees_by_email(emails) if emails else {}
+	today = now_datetime().date()
+	stored, skipped = 0, []
+	for i, d in enumerate(days):
+		employee = by_email.get(str(d.get("email") or "").strip().lower())
+		day = usage_date(d.get("date"), today)
+		if not employee or not day:
+			skipped.append({"index": i, "reason": "no employee for e-mail" if not employee else "bad date"})
+			continue
+		device = str(d.get("device") or "")[:140]
+		name = frappe.db.get_value("LK Daily Activity", {"employee": employee, "date": day, "device": device})
+		doc = frappe.get_doc("LK Daily Activity", name) if name else frappe.new_doc("LK Daily Activity")
+		doc.update({"employee": employee, "date": day, "device": device})
+		try:
+			doc.active_minutes = round(min(max(float(d.get("active_seconds") or 0), 0), 86400) / 60, 1)
+		except (TypeError, ValueError):
+			doc.active_minutes = 0
+		doc.set("items", usage_items(d.get("apps"), d.get("sites")))
+		doc.save(ignore_permissions=True)
+		stored += 1
+	return {"received": len(days), "stored": stored, "skipped": skipped}
+
+
+def delete_old_activity():
+	"""Daily: delete app and website totals older than lk_activity_retention_days (default 365)."""
+	from frappe.utils import add_days, today
+
+	days = int(frappe.conf.get("lk_activity_retention_days") or 365)
+	for name in frappe.get_all("LK Daily Activity", filters={"date": ["<", add_days(today(), -days)]}, pluck="name"):
+		frappe.delete_doc("LK Daily Activity", name, ignore_permissions=True, force=True)

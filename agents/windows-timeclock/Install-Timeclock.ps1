@@ -4,6 +4,7 @@
 
 .EXAMPLE
   .\Install-Timeclock.ps1 -ApiKey abc123 -ApiSecret def456
+  .\Install-Timeclock.ps1 -ApiKey abc123 -ApiSecret def456 -TrackUsage -ActivityWatchSetup .\activitywatch-v0.14.1-windows-x86_64-setup.exe
   .\Install-Timeclock.ps1 -ConfigFile \\server\share\timeclock-config.json
 
   Run again to update the script or settings. Uninstall-Timeclock.ps1 removes it.
@@ -15,7 +16,11 @@ param(
 	[string]$ApiSecret,
 	[string]$ConfigFile,
 	[int]$IdleMinutes = 15,
-	[string]$EmailDomain = 'codexlk.com'
+	[string]$EmailDomain = 'codexlk.com',
+	# App and website totals through ActivityWatch
+	[switch]$TrackUsage,
+	[string]$ActivityWatchSetup,
+	[switch]$NoBrowserExtension
 )
 $ErrorActionPreference = 'Stop'
 
@@ -55,10 +60,33 @@ if ($ConfigFile) {
 		ApiSecret   = $ApiSecret
 		IdleMinutes = $IdleMinutes
 		EmailDomain = $EmailDomain
+		TrackUsage  = [bool]$TrackUsage
 		UserMap     = @{}
 	} | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
 } elseif (-not (Test-Path $configPath)) {
 	throw 'Give -ApiKey and -ApiSecret, or -ConfigFile.'
+}
+
+# ActivityWatch (MPL-2.0, https://activitywatch.net) for app and website time
+if ($ActivityWatchSetup) {
+	Write-Host 'Installing ActivityWatch...'
+	$p = Start-Process -FilePath $ActivityWatchSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
+	if ($p.ExitCode -ne 0) { throw "ActivityWatch setup failed with exit code $($p.ExitCode)" }
+}
+if ($TrackUsage -and -not $NoBrowserExtension) {
+	# Force-install the ActivityWatch Web Watcher in Chrome and Edge (Chrome Web Store id).
+	# Browsers only honour this on PCs joined to Entra ID / a domain or managed by Intune.
+	$ext = 'nglaklhklhcoonedhgnpgddginnjdadi;https://clients2.google.com/service/update2/crx'
+	foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist',
+		'HKLM:\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist') {
+		New-Item -Path $key -Force | Out-Null
+		$values = (Get-Item $key).Property
+		if (-not ($values | Where-Object { (Get-ItemPropertyValue $key $_) -like 'nglaklhklhcoonedhgnpgddginnjdadi*' })) {
+			$n = 1
+			while ($values -contains "$n") { $n++ }
+			New-ItemProperty -Path $key -Name "$n" -Value $ext -PropertyType String -Force | Out-Null
+		}
+	}
 }
 
 # Hidden PowerShell: conhost --headless stops a console window flashing up.
