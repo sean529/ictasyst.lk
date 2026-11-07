@@ -140,7 +140,27 @@ CUSTOM_FIELDS = {
 			"depends_on": "eval:doc.type=='Earning'",
 			"description": "Not regular pay: left out of APIT Tax Table No. 01 and flagged for Table No. 03.",
 		},
-	]
+	],
+	"Shift Type": [
+		{
+			"fieldname": "lk_lunch_minutes",
+			"label": "Unpaid lunch break (minutes)",
+			"fieldtype": "Int",
+			"insert_after": "working_hours_calculation_based_on",
+			"description": "If the day's check-ins show a shorter break than this, the difference is taken off working hours. 0 = off.",
+		},
+	],
+	"Attendance": [
+		{
+			"fieldname": "lk_lunch_applied",
+			"label": "Lunch break applied",
+			"fieldtype": "Check",
+			"read_only": 1,
+			"no_copy": 1,
+			"hidden": 1,
+			"insert_after": "working_hours",
+		},
+	],
 }
 
 # name, abbreviation, type, EPF/ETF earnings, one-off, taxable
@@ -206,6 +226,7 @@ def setup():
 	create_email_template()
 	create_boarding_templates()
 	create_timeclock_role()
+	create_flexible_shift()
 
 
 def create_timeclock_role():
@@ -217,6 +238,35 @@ def create_timeclock_role():
 		frappe.get_doc({"doctype": "Role", "role_name": AGENT_ROLE, "desk_access": 0}).insert(
 			ignore_permissions=True
 		)
+
+
+def create_flexible_shift():
+	"""Any 8 hours in the day, with a 1-hour unpaid lunch. HR can change all of it on the Shift Type."""
+	from ictasyst_lk.hr.timeclock_api import FLEX_SHIFT
+
+	if frappe.db.exists("Shift Type", FLEX_SHIFT):
+		return
+	values = {
+		"doctype": "Shift Type",
+		"name": FLEX_SHIFT,
+		"start_time": "00:00:00",
+		"end_time": "23:59:59",
+		"begin_check_in_before_shift_start_time": 0,
+		"allow_check_out_after_shift_end_time": 0,
+		"determine_check_in_and_check_out": "Strictly based on Log Type in Employee Checkin",
+		"working_hours_calculation_based_on": "Every Valid Check-in and Check-out",
+		"working_hours_threshold_for_half_day": 8,
+		"working_hours_threshold_for_absent": 4,
+		"lk_lunch_minutes": 60,
+		"enable_auto_attendance": 1,
+		"process_attendance_after": frappe.utils.today(),
+		"last_sync_of_checkin": frappe.utils.now_datetime(),
+	}
+	if frappe.get_meta("Shift Type").has_field("auto_update_last_sync"):
+		values["auto_update_last_sync"] = 1
+	doc = frappe.get_doc(values)
+	doc.flags.ignore_mandatory = True
+	doc.insert(ignore_permissions=True)
 
 
 def invoice_html() -> str:

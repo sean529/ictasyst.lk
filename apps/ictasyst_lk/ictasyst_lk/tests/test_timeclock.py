@@ -98,3 +98,44 @@ def test_usage_date_range():
 	assert usage_date("2026-11-08", today) == dt.date(2026, 11, 8)  # PC a time zone ahead
 	assert usage_date("2026-12-01", today) is None
 	assert usage_date("junk", today) is None
+
+
+def _day(*pairs):
+	return [(dt.datetime(2026, 11, 7, int(t[:2]), int(t[3:])), k) for t, k in pairs]
+
+
+def test_clockin_clockout_map():
+	assert log_type_for("clockin") == "IN" and log_type_for("clockout") == "OUT"
+
+
+def test_lunch_taken_in_full_no_deduction():
+	from ictasyst_lk.hr.timeclock import lunch_adjusted_hours
+
+	logs = _day(("09:00", "IN"), ("12:30", "OUT"), ("13:30", "IN"), ("17:30", "OUT"))
+	assert lunch_adjusted_hours(7.5, logs, 60) == 7.5
+
+
+def test_no_break_takes_off_lunch():
+	from ictasyst_lk.hr.timeclock import lunch_adjusted_hours
+
+	logs = _day(("09:00", "IN"), ("17:00", "OUT"))
+	assert lunch_adjusted_hours(8.0, logs, 60) == 7.0
+	assert lunch_adjusted_hours(8.0, logs, 0) == 8.0
+
+
+def test_short_breaks_add_up():
+	from ictasyst_lk.hr.timeclock import break_minutes, lunch_adjusted_hours
+
+	logs = _day(("09:00", "IN"), ("11:00", "OUT"), ("11:20", "IN"), ("12:00", "OUT"), ("12:01", "OUT"),
+		("12:30", "IN"), ("18:00", "OUT"))
+	assert break_minutes(logs) == 50
+	assert lunch_adjusted_hours(8.0, logs, 60) == round(8 - 10 / 60, 2)
+
+
+def test_day_status_thresholds():
+	from ictasyst_lk.hr.timeclock import day_status
+
+	assert day_status(8.0, 8, 4, "Present") == "Present"
+	assert day_status(7.0, 8, 4, "Present") == "Half Day"
+	assert day_status(3.0, 8, 4, "Half Day") == "Absent"
+	assert day_status(3.0, 8, 4, "On Leave") == "On Leave"

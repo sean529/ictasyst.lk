@@ -1,115 +1,114 @@
 # Windows timeclock agent
 
-Two parts, both sent to Frappe HR at https://erp.ictasyst.lk:
+For staff working on **their own Windows PCs**. A tray icon has **Clock in / Clock out**, and
+**nothing is tracked while clocked out**. While clocked in:
 
-1. **Working time:** when staff sign in, lock, unlock, go idle and sign out. These become
-   **Employee Checkins**, and Frappe HR's auto attendance turns them into attendance and hours worked.
-2. **App and website time** (turn on with `-TrackUsage`): [ActivityWatch](https://activitywatch.net)
-   (open source, MPL-2.0) runs on the PC, and the agent sends **daily totals** to an
-   **LK Daily Activity** record per person, per PC and per day: active minutes, minutes per app
-   (e.g. `EXCEL.EXE`) and minutes per website domain (e.g. `docs.google.com`).
+1. **Working time:** clock in, clock out, lock, unlock, and breaks (no mouse or keyboard for
+   **5 minutes**) go to Frappe HR at https://erp.ictasyst.lk as **Employee Checkins**. Breaks and
+   idle time are not counted as work. Frappe HR's auto attendance turns these into attendance
+   and hours worked (see *Hours and lunch* below).
+2. **App and website time** (`-TrackUsage`): [ActivityWatch](https://activitywatch.net) (open source,
+   MPL-2.0) runs on the PC. The agent sends **daily totals inside clocked-in time only** to
+   **LK Daily Activity**: active minutes, minutes per app (e.g. `EXCEL.EXE`) and minutes per
+   website domain (e.g. `docs.google.com`).
 
-What stays on the PC: window titles and full web addresses (ActivityWatch keeps them locally, and the
-person can see them in its own dashboard at http://localhost:5600). Incognito/private windows are
-not tracked by the browser extension. Nothing records keystrokes or screens.
+After **60 minutes** away (idle or locked), the agent clocks the person out at the time they left and
+shows a message. Each sign-in starts clocked out.
 
-| Windows event | Check-in |
-|---|---|
-| sign-in, unlock, back from idle | IN |
-| lock, 15 min idle (time of last input), sign-out | OUT |
+What stays on the PC: window titles and full web addresses (ActivityWatch keeps them locally; the
+person can open them from the tray menu). Nothing records keystrokes or screens. Only the staff
+member's own Windows account is tracked; other accounts on the same PC are ignored.
 
 ## Why this and not an existing tool
 
 Checked first (project rule):
 
 - **ActivityWatch** (MPL-2.0, ~19k stars) records apps, window titles and browser tabs locally
-  per PC, but has no central server. Used here for app and website time: the agent asks the local
-  ActivityWatch for each day's totals and sends only those.
+  per PC, but has no central server and no clock in/out. Used here for app and website time: the
+  agent asks the local ActivityWatch for totals inside clocked-in periods and sends only those.
 - **Kimai / other timesheet apps** need staff to start and stop timers by hand and keep a second
   system next to Frappe HR.
-- **Frappe HR Employee Checkin + Shift Type** already does attendance, late entry, early exit and
-  working hours from IN/OUT logs, and is what biometric devices feed. So the agent only needs to
-  produce those logs. It is plain PowerShell (built into Windows), no install or licence.
+- **Frappe HR Employee Checkin + Shift Type** already does attendance and working hours from IN/OUT
+  logs, and is what biometric devices feed. So the agent only produces those logs. It is plain
+  PowerShell (built into Windows), with no extra install or licence.
 
-## Pieces
+## Hours and lunch
 
-- `Timeclock.ps1` runs per signed-in user (watches lock and idle every 15 s) and as SYSTEM for sign-out.
-  Events are queued in `C:\ProgramData\ICTAsyst\Timeclock\queue` and sent in batches, so an offline
-  laptop keeps its times and sends later.
-- `Install-Timeclock.ps1` / `Uninstall-Timeclock.ps1`, run as administrator on each PC.
-- Server side: `apps/ictasyst_lk/ictasyst_lk/hr/timeclock_api.py` (`log_events` for check-ins,
-  `log_usage` for daily app/website totals, which replaces the same person/PC/day), matching the e-mail to
-  an active Employee's company e-mail, user ID or personal e-mail. Repeats (lock then idle) and
-  check-ins already stored are skipped.
+`bench migrate` creates the Shift Type **Flexible 8 hours** (HR → Shift Type). All values can be edited there:
 
-Scheduled tasks created (folder *ICT Asyst*): `Timeclock session` (at any user's sign-in),
-`Timeclock sign-out` (Winlogon event 7002), `Timeclock send` (start-up and every 30 min).
+- any time of day (00:00 to 23:59), working hours = sum of clocked-in time minus breaks
+- under **8 hours** = Half Day, under **4 hours** = Absent (*Working Hours Threshold* fields)
+- **Unpaid lunch break (minutes)**: **60**. Breaks and idle time (5+ minutes) count towards it. If
+  the day's breaks add up to less than this, the difference is taken off working hours.
+  Example: clocked in 09:00 to 18:00 with 20 minutes of breaks, so 8h 40m worked, less the
+  remaining 40 minutes of lunch, gives 8h 00m.
+- auto attendance is on from the day of install
+
+Set **Flexible 8 hours** as the **Default Shift** on each Employee (or use Shift Assignment).
+Work that runs past midnight is counted on the day it happens.
 
 ## One-time set-up in ERPNext
 
-1. `bench --site erp.ictasyst.lk migrate` after pulling this branch. It creates the role **LK Timeclock Agent**.
+1. `bench --site erp.ictasyst.lk migrate` after pulling this branch. It creates the role
+   **LK Timeclock Agent**, the **LK Daily Activity** list and the **Flexible 8 hours** shift.
 2. Create a user `timeclock@ictasyst.lk`, type **Website User**, role **LK Timeclock Agent** only.
    On the user: *Settings → API Access → Generate Keys*. Keep the key and secret.
-3. HR → *LK Daily Activity* lists app and website time (HR Manager can read; filter by employee
-   and date, or use *Report view* and pick columns from *Items* to total by app).
-4. **Shift Type** (HR → Shift Type), e.g. "Office":
-   - Start/End time: your working hours
-   - *Determine Check-in and Check-out*: **Strictly based on Log Type in Employee Checkin**
-   - *Working Hours Calculation Based On*: **Every Valid Check-in and Check-out**
-   - *Enable Auto Attendance* on; *Process Attendance After*: the go-live date
-   - Half day / absent thresholds as you want
-5. Set that shift as **Default Shift** on each Employee (or Shift Assignment).
+3. Make sure each Employee has the person's work e-mail in **Company Email**, **User ID** or
+   **Personal Email**. The agent matches on that.
+4. HR → *LK Daily Activity* lists app and website time (HR Manager can read; filter by employee and
+   date, or use *Report view* and pick columns from *Items* to total by app).
 
-## Install on a PC
+## Install on a staff member's PC
 
-From an elevated PowerShell in this folder:
+Download `activitywatch-v0.14.1-windows-x86_64-setup.exe` from
+https://github.com/ActivityWatch/activitywatch/releases. Then, signed in as the staff member, open
+PowerShell **as administrator** in this folder:
 
 ```powershell
-.\Install-Timeclock.ps1 -ApiKey <key> -ApiSecret <secret>
+.\Install-Timeclock.ps1 -Email nimal@codexlk.com -ApiKey <key> -ApiSecret <secret> `
+    -TrackUsage -ActivityWatchSetup .\activitywatch-v0.14.1-windows-x86_64-setup.exe
 ```
 
-With app and website time (download `activitywatch-v0.14.1-windows-x86_64-setup.exe` from
-https://github.com/ActivityWatch/activitywatch/releases first):
+Then sign out and back in. A grey dot (clocked out) appears in the tray; click it and choose
+**Clock in** (it turns green). For website time, add **ActivityWatch Web Watcher** from the Chrome Web
+Store in Chrome or Edge (Firefox: Mozilla add-ons, and accept its data notice). Without it, app time
+still works and website time stays empty.
 
-```powershell
-.\Install-Timeclock.ps1 -ApiKey <key> -ApiSecret <secret> -TrackUsage -ActivityWatchSetup .\activitywatch-v0.14.1-windows-x86_64-setup.exe
-```
+Options: `-IdleMinutes 5`, `-AutoClockOutMinutes 60` (0 = never), `-Mode auto` (clock in
+automatically at sign-in, for company PCs), `-WindowsUser PC01\nimal` (default: whoever is signed
+in), `-AddBrowserPolicy` (force-install the browser extension; only works on Entra ID / domain /
+Intune-managed PCs), `-ConfigFile <path>`. Run again to change settings.
 
-This installs ActivityWatch silently, starts it at each sign-in, and force-installs the
-ActivityWatch Web Watcher extension in Chrome and Edge by policy (`-NoBrowserExtension` to skip).
-Browsers only apply that policy on PCs joined to Entra ID or a domain, or managed by Intune; on
-other PCs install the extension from the Chrome Web Store by hand (Firefox: from Mozilla add-ons,
-and accept its data notice). Without the extension, app time still works and website time is empty.
-
-Options: `-IdleMinutes 15`, `-EmailDomain codexlk.com`, `-Server https://erp.ictasyst.lk`,
-or `-ConfigFile <path>` to copy a ready `config.json`. It starts at each user's next sign-in.
 Check `C:\ProgramData\ICTAsyst\Timeclock\timeclock.log`, then HR → Employee Checkin.
 
-Which e-mail is used: a `UserMap` entry in `config.json` (`"PC01\\nimal": "nimal@codexlk.com"`), else
-the Windows sign-in name if the PC is Entra ID / domain joined (`whoami /upn`), else
-`<windows username>@codexlk.com`.
+## Pieces
 
-For many PCs: deploy the three files and run the installer from Intune (Win32 app or platform
-script, running as System) or GPO. Sign the scripts with a code-signing certificate if
-PowerShell execution policy is enforced.
+- `Timeclock.ps1`: the tray app (checks lock and idle every 15 s), the SYSTEM sign-out handler and
+  the sender. Check-ins are queued in `C:\ProgramData\ICTAsyst\Timeclock\queue` and sent in batches,
+  so an offline laptop keeps its times and sends later. Clocked-in periods are kept in
+  `%LOCALAPPDATA%\ICTAsyst\Timeclock\periods.json` for 7 days.
+- `Install-Timeclock.ps1` / `Uninstall-Timeclock.ps1`.
+- Scheduled tasks (folder *ICT Asyst*): `Timeclock session` (tray app at sign-in), `Timeclock
+  sign-out` (Winlogon event 7002), `Timeclock send` (start-up and every 30 min).
+- Server: `apps/ictasyst_lk/ictasyst_lk/hr/timeclock_api.py`: `log_events` (check-ins), `log_usage`
+  (daily totals, replacing the same person/PC/day) and the Attendance lunch rule.
 
 ## Limits worth knowing
 
-- The API key is on each PC and readable by its users, so someone technical could post
-  check-ins for another person. The key can only create check-ins (nothing else), and each
-  check-in shows the PC name. Rotate the key by generating new ones and re-running the installer.
-- If a PC is switched off at the wall or crashes, there is no OUT for that session; HR sees the
-  missing OUT in the attendance and can fix it.
-- ActivityWatch's own data on the PC is the person's, and they could stop it from the tray icon;
-  the agent restarts it at the next check. Daily totals are re-sent for the last three days, so a
-  PC that was offline catches up.
-- App and website totals are deleted after 365 days (site config `lk_activity_retention_days`).
-- App names are Windows program names (`chrome.exe`, `EXCEL.EXE`); website time only counts while the
+- **Not yet run on Windows.** The server logic has tests (`tests/test_timeclock.py`); try the agent on
+  one PC before rolling out.
+- The API key is on each PC and the person can read it, so someone technical could post check-ins
+  for another person. The key can only create check-ins and activity totals, and each record shows
+  the PC name. To rotate it, generate new keys and run the installer again.
+- On their own PC a person can stop or remove the agent. HR sees that as missing check-ins.
+- If the PC loses power while clocked in, the period ends at the last minute saved, and Frappe HR
+  may show a missing OUT for HR to fix.
+- App names are Windows program names (`chrome.exe`, `EXCEL.EXE`). Website time only counts while the
   browser is the active window and the person is not idle.
-- Lock detection looks for the Windows lock screen (LogonUI) in the user's session.
-- Tested logic on the server side (`tests/test_timeclock.py`); the PowerShell needs a check on one
-  real PC before rolling out.
+- App and website totals are deleted after 365 days (site config `lk_activity_retention_days`).
+- Lock detection looks for the Windows lock screen (LogonUI) in the person's session.
 
 ## Privacy (Sri Lanka PDPA No. 9 of 2022)
 
-Give staff a written notice before switching it on: `STAFF-NOTICE.md` is a draft to adapt.
+These are personal devices, so give staff the written notice **before** installing, and get their
+signed agreement. `STAFF-NOTICE.md` is a draft to adapt.

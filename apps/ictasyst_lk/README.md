@@ -50,4 +50,6 @@ Role **LK Timeclock Agent** and the endpoint
 `/api/method/ictasyst_lk.hr.timeclock_api.log_events`, which the Windows agent in
 `agents/windows-timeclock` uses to create Employee Checkins, plus `log_usage` for daily app and
 website totals (DocType **LK Daily Activity**, deleted after `lk_activity_retention_days`, default 365).
+Also the Shift Type **Flexible 8 hours** (any 8 hours a day) with an editable **Unpaid lunch break
+(minutes)** field, default 60, applied to Attendance working hours.
 Set-up steps are in that folder's README.

@@ -5,7 +5,16 @@ import datetime as dt
 import frappe
 from frappe.utils import get_system_timezone, now_datetime
 
-from ictasyst_lk.hr.timeclock import AGENT_ROLE, MAX_BATCH, plan, to_local, usage_date, usage_items
+from ictasyst_lk.hr.timeclock import (
+	AGENT_ROLE,
+	MAX_BATCH,
+	day_status,
+	lunch_adjusted_hours,
+	plan,
+	to_local,
+	usage_date,
+	usage_items,
+)
 
 
 def _safe_local(value, tz):
@@ -83,6 +92,8 @@ def log_events(events=None):
 		).insert(ignore_permissions=True)
 		stored += 1
 
+	if stored:
+		_touch_last_sync()
 	return {
 		"received": len(events),
 		"stored": stored,
@@ -137,3 +148,38 @@ def delete_old_activity():
 	days = int(frappe.conf.get("lk_activity_retention_days") or 365)
 	for name in frappe.get_all("LK Daily Activity", filters={"date": ["<", add_days(today(), -days)]}, pluck="name"):
 		frappe.delete_doc("LK Daily Activity", name, ignore_permissions=True, force=True)
+
+
+FLEX_SHIFT = "Flexible 8 hours"
+
+
+def _touch_last_sync():
+	"""Frappe HR only turns check-ins into attendance up to the shift's "Last Sync of Checkin"."""
+	if frappe.get_meta("Shift Type").has_field("auto_update_last_sync"):
+		return
+	for name in frappe.get_all("Shift Type", filters={"enable_auto_attendance": 1}, pluck="name"):
+		frappe.db.set_value("Shift Type", name, "last_sync_of_checkin", now_datetime(), update_modified=False)
+
+
+def attendance_lunch(doc, method=None):
+	"""Attendance validate hook: apply the shift's unpaid lunch break, then re-check the status."""
+	if not doc.shift or not doc.working_hours or doc.get("lk_lunch_applied"):
+		return
+	shift = frappe.get_cached_doc("Shift Type", doc.shift)
+	lunch = int(shift.get("lk_lunch_minutes") or 0)
+	if not lunch:
+		return
+	logs = frappe.get_all(
+		"Employee Checkin",
+		filters={"employee": doc.employee, "time": ["between", [f"{doc.attendance_date} 00:00:00", f"{doc.attendance_date} 23:59:59"]]},
+		fields=["time", "log_type"],
+	)
+	hours = lunch_adjusted_hours(doc.working_hours, [(r.time, r.log_type) for r in logs], lunch)
+	doc.working_hours = hours
+	doc.lk_lunch_applied = 1
+	doc.status = day_status(
+		hours,
+		shift.working_hours_threshold_for_half_day or 0,
+		shift.working_hours_threshold_for_absent or 0,
+		doc.status,
+	)

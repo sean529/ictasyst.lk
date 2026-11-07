@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  Installs the ICT Asyst LK timeclock agent on a Windows 10/11 PC. Run as administrator.
+  Installs the ICT Asyst LK timeclock agent on a Windows 10/11 PC. Run as administrator,
+  while the staff member is signed in to their own Windows account.
 
 .EXAMPLE
-  .\Install-Timeclock.ps1 -ApiKey abc123 -ApiSecret def456
-  .\Install-Timeclock.ps1 -ApiKey abc123 -ApiSecret def456 -TrackUsage -ActivityWatchSetup .\activitywatch-v0.14.1-windows-x86_64-setup.exe
+  .\Install-Timeclock.ps1 -Email nimal@codexlk.com -ApiKey abc123 -ApiSecret def456 -TrackUsage -ActivityWatchSetup .\activitywatch-v0.14.1-windows-x86_64-setup.exe
   .\Install-Timeclock.ps1 -ConfigFile \\server\share\timeclock-config.json
 
   Run again to update the script or settings. Uninstall-Timeclock.ps1 removes it.
@@ -15,12 +15,20 @@ param(
 	[string]$ApiKey,
 	[string]$ApiSecret,
 	[string]$ConfigFile,
-	[int]$IdleMinutes = 15,
-	[string]$EmailDomain = 'codexlk.com',
+	# The staff member's work e-mail, as on their Employee record in Frappe HR
+	[string]$Email,
+	# Windows account to track (default: whoever is signed in at the console). Other accounts are ignored.
+	[string]$WindowsUser,
+	[int]$IdleMinutes = 5,
+	[int]$AutoClockOutMinutes = 60,
+	[ValidateSet('manual', 'auto')]
+	[string]$Mode = 'manual',
+	[string]$EmailDomain = '',
 	# App and website totals through ActivityWatch
 	[switch]$TrackUsage,
 	[string]$ActivityWatchSetup,
-	[switch]$NoBrowserExtension
+	# Company-managed PCs only: force-install the browser extension by policy
+	[switch]$AddBrowserPolicy
 )
 $ErrorActionPreference = 'Stop'
 
@@ -54,14 +62,20 @@ $configPath = Join-Path $Root 'config.json'
 if ($ConfigFile) {
 	Copy-Item $ConfigFile $configPath -Force
 } elseif ($ApiKey -and $ApiSecret) {
+	if (-not $WindowsUser) { $WindowsUser = (Get-CimInstance Win32_ComputerSystem).UserName }
+	if (-not $Email -and -not $EmailDomain) { throw 'Give -Email (the staff member''s work e-mail).' }
 	[ordered]@{
 		Server      = $Server
 		ApiKey      = $ApiKey
 		ApiSecret   = $ApiSecret
-		IdleMinutes = $IdleMinutes
-		EmailDomain = $EmailDomain
-		TrackUsage  = [bool]$TrackUsage
-		UserMap     = @{}
+		Email               = $Email
+		WindowsUser         = $WindowsUser
+		Mode                = $Mode
+		IdleMinutes         = $IdleMinutes
+		AutoClockOutMinutes = $AutoClockOutMinutes
+		EmailDomain         = $EmailDomain
+		TrackUsage          = [bool]$TrackUsage
+		UserMap             = @{}
 	} | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
 } elseif (-not (Test-Path $configPath)) {
 	throw 'Give -ApiKey and -ApiSecret, or -ConfigFile.'
@@ -73,7 +87,7 @@ if ($ActivityWatchSetup) {
 	$p = Start-Process -FilePath $ActivityWatchSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
 	if ($p.ExitCode -ne 0) { throw "ActivityWatch setup failed with exit code $($p.ExitCode)" }
 }
-if ($TrackUsage -and -not $NoBrowserExtension) {
+if ($TrackUsage -and $AddBrowserPolicy) {
 	# Force-install the ActivityWatch Web Watcher in Chrome and Edge (Chrome Web Store id).
 	# Browsers only honour this on PCs joined to Entra ID / a domain or managed by Intune.
 	$ext = 'nglaklhklhcoonedhgnpgddginnjdadi;https://clients2.google.com/service/update2/crx'
@@ -113,7 +127,7 @@ $common = @'
 $watchXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>ICT Asyst LK timeclock: records sign-in, lock, unlock and idle time.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>ICT Asyst LK timeclock: tray Clock in / Clock out.</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><GroupId>S-1-5-32-545</GroupId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
 $($common -f 'PT0S')
@@ -159,4 +173,7 @@ Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock session' -Xml $wat
 Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock sign-out' -Xml $logoffXml -Force | Out-Null
 Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock send' -Xml $flushXml -Force | Out-Null
 
-Write-Host "Installed. It starts for each user at their next sign-in. Log: $log"
+Write-Host "Installed for $WindowsUser ($Email). Sign out and in again (or restart) to see the tray icon. Log: $log"
+if ($TrackUsage -and -not $AddBrowserPolicy) {
+	Write-Host 'For website time, add "ActivityWatch Web Watcher" from the Chrome Web Store in Chrome or Edge.'
+}

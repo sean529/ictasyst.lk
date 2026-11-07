@@ -1,35 +1,48 @@
-# Notice to staff: working-time records from company computers (draft)
+# Notice to staff: working-time records on your own computer (draft)
 
-From **[date]**, ICT Asyst (Pvt) Ltd records when you start and stop working on your company computer.
+From **[date]**, ICT Asyst (Pvt) Ltd asks you to install a small timeclock program on the Windows
+computer you use for work. It is your own device, so please read this and sign below before it is
+installed.
 
-**What is recorded:**
-- the time you sign in, lock, unlock and sign out of Windows, and when the computer has had no
-  keyboard or mouse use for 15 minutes
-- how many minutes each day you actively used each program (for example Excel or Chrome) and each
+**How it works:** a dot in the system tray. Click it and choose **Clock in** when you start work and
+**Clock out** when you stop. **Nothing is recorded while you are clocked out.** If you are away for
+60 minutes, it clocks you out at the time you left.
+
+**What is recorded while you are clocked in:**
+- when you clock in and out, and lock and unlock the computer
+- breaks: any time with no mouse or keyboard use for 5 minutes or more (not counted as work)
+- how many minutes you actively used each program (for example Excel or Chrome) and each
   website (by site name only, for example docs.google.com)
 - the computer's name and your work e-mail
 
-The program ActivityWatch runs on your computer to measure this, and shows an icon in the system tray.
-It also keeps window titles and full web addresses **on your computer only**; you can see everything
-it holds at http://localhost:5600. Only the daily totals above are sent to the company.
+The program ActivityWatch runs on your computer to measure program and website time. It also keeps
+window titles and full web addresses **on your computer only**; you can see everything it holds from
+the tray menu. Only the totals above are sent to the company.
 
-**What is not recorded:** what you type, your screen, the content of your files, e-mails or messages,
-private/incognito browser windows, or anything on personal devices.
+**What is never recorded:** anything while you are clocked out; what you type; your screen; the
+content of your files, e-mails or messages; private/incognito browser windows; other Windows
+accounts on the computer (for example family members').
 
-**Why:** to keep attendance and working-hours records for payroll, leave and overtime, in place of
-manual timesheets, and to see how working time is spent across work programs and sites.
+**Why:** to keep attendance and working-hours records for payroll and leave (8 hours of work a day,
+at times that suit you, plus a 1-hour unpaid lunch break), and to see how working time is spent
+across work programs and sites.
 
 **Where it goes and who sees it:** the company's HR system (Frappe HR). Only HR and management can
-see it. You can see your own attendance in the HR portal and ask HR for your app and website totals.
+see it. You can see your own attendance in the HR portal and ask HR for your program and website
+totals.
 
 **How long it is kept:** attendance with your wage records, for as long as the law requires.
-App and website totals for [12 months], then deleted.
-
-**Personal use:** please use personal devices, or a private/incognito window, for personal browsing
-during breaks.
+Program and website totals for 12 months, then deleted.
 
 **Your rights:** under the Personal Data Protection Act, No. 9 of 2022, you can ask to see your
 records, ask for mistakes to be corrected, and raise concerns with [HR contact]. If a record is
-wrong (for example you forgot to lock the screen at lunch), tell HR and it will be corrected.
+wrong (for example you forgot to clock out), tell HR and it will be corrected. When you leave the
+company, you can uninstall it (Uninstall-Timeclock.ps1, or ask IT).
 
 Questions: [HR contact name, e-mail].
+
+---
+
+I have read this notice and agree to the timeclock program being installed on my computer.
+
+Name: ____________________  Signature: ____________________  Date: ____________

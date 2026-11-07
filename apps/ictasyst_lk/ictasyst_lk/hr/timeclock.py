@@ -5,8 +5,8 @@ The agent (agents/windows-timeclock) posts batches to
 with the API key of a user that has only the "LK Timeclock Agent" role.
 
 Each event is {"email", "event", "time" (ISO 8601 with offset, normally UTC), "device"}.
-logon / unlock / active  -> IN
-logoff / lock / idle / shutdown -> OUT
+clockin / logon / unlock / active  -> IN
+clockout / logoff / lock / idle / shutdown -> OUT
 
 Frappe HR then turns the check-ins into attendance and working hours through a
 Shift Type set to "Strictly based on Log Type in Employee Checkin".
@@ -19,8 +19,8 @@ import datetime as dt
 from zoneinfo import ZoneInfo
 
 AGENT_ROLE = "LK Timeclock Agent"
-IN_EVENTS = {"logon", "unlock", "active"}
-OUT_EVENTS = {"logoff", "lock", "idle", "shutdown"}
+IN_EVENTS = {"clockin", "logon", "unlock", "active"}
+OUT_EVENTS = {"clockout", "logoff", "lock", "idle", "shutdown"}
 MAX_BATCH = 500
 MAX_AGE_DAYS = 31
 MAX_FUTURE = dt.timedelta(minutes=10)
@@ -130,3 +130,37 @@ def usage_date(value, today: dt.date) -> dt.date | None:
 	except ValueError:
 		return None
 	return day if today - dt.timedelta(days=MAX_AGE_DAYS) <= day <= today + dt.timedelta(days=1) else None
+
+
+# ---- lunch break and daily hours (Attendance) ----
+
+
+def break_minutes(logs: list[tuple[dt.datetime, str]]) -> float:
+	"""Minutes between each OUT and the next IN, from the first IN to the last OUT of the day."""
+	total, out_at = 0.0, None
+	for when, log_type in sorted(logs):
+		if log_type == "OUT":
+			out_at = out_at or when
+		elif log_type == "IN" and out_at:
+			total += (when - out_at).total_seconds() / 60
+			out_at = None
+	return total
+
+
+def lunch_adjusted_hours(working_hours: float, logs, lunch_minutes: int) -> float:
+	"""Take off the part of the lunch break the person did not clock out for."""
+	if not lunch_minutes or not working_hours:
+		return working_hours or 0
+	short = max(0.0, lunch_minutes - break_minutes(logs))
+	return round(max(0.0, working_hours - short / 60), 2)
+
+
+def day_status(hours: float, half_day_below: float, absent_below: float, current: str) -> str:
+	"""Status from the Shift Type's thresholds (0 = not used). Leaves On Leave / Work From Home alone."""
+	if current not in ("Present", "Half Day", "Absent"):
+		return current
+	if absent_below and hours < absent_below:
+		return "Absent"
+	if half_day_below and hours < half_day_below:
+		return "Half Day"
+	return "Present"

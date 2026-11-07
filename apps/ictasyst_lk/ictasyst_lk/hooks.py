@@ -19,6 +19,10 @@ regional_overrides = {
 	}
 }
 
+doc_events = {
+	"Attendance": {"validate": "ictasyst_lk.hr.timeclock_api.attendance_lunch"},
+}
+
 doctype_js = {
 	"Bank Account": "public/js/bank_account.js",
 	"Payroll Entry": "public/js/payroll_entry.js",
