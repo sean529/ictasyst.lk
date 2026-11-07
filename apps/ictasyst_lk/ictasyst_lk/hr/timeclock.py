@@ -1,0 +1,89 @@
+"""Sign-in / lock / idle events from the Windows timeclock agent become Employee Checkins.
+
+The agent (agents/windows-timeclock) posts batches to
+  POST /api/method/ictasyst_lk.hr.timeclock_api.log_events
+with the API key of a user that has only the "LK Timeclock Agent" role.
+
+Each event is {"email", "event", "time" (ISO 8601 with offset, normally UTC), "device"}.
+logon / unlock / active  -> IN
+logoff / lock / idle / shutdown -> OUT
+
+Frappe HR then turns the check-ins into attendance and working hours through a
+Shift Type set to "Strictly based on Log Type in Employee Checkin".
+Nothing about apps, windows, keystrokes or screens is collected.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+AGENT_ROLE = "LK Timeclock Agent"
+IN_EVENTS = {"logon", "unlock", "active"}
+OUT_EVENTS = {"logoff", "lock", "idle", "shutdown"}
+MAX_BATCH = 500
+MAX_AGE_DAYS = 31
+MAX_FUTURE = dt.timedelta(minutes=10)
+
+
+# ---- pure helpers (tested without Frappe) ----
+
+
+def log_type_for(event: str) -> str | None:
+	event = (event or "").strip().lower()
+	if event in IN_EVENTS:
+		return "IN"
+	if event in OUT_EVENTS:
+		return "OUT"
+	return None
+
+
+def to_local(value: str, tz: str) -> dt.datetime:
+	"""ISO 8601 time -> naive datetime in the site's time zone (how Frappe stores Datetime).
+
+	A time without an offset is taken as UTC.
+	"""
+	parsed = dt.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+	if parsed.tzinfo is None:
+		parsed = parsed.replace(tzinfo=dt.timezone.utc)
+	return parsed.astimezone(ZoneInfo(tz)).replace(tzinfo=None, microsecond=0)
+
+
+def plan(events: list[dict], tz: str, now: dt.datetime, last_type: dict[str, str | None]) -> tuple[list, list]:
+	"""Decide which events become check-ins.
+
+	events     agent events; "email" already resolved to "employee" (None if unknown)
+	now        current naive local time
+	last_type  employee -> log type of their latest existing check-in (updated in place)
+
+	Returns (rows to insert, [(index, reason)] skipped). A repeat of the same log type
+	(lock then idle, unlock then active) is skipped so IN and OUT stay paired.
+	"""
+	parsed, skipped = [], []
+	for i, ev in enumerate(events):
+		log_type = log_type_for(ev.get("event"))
+		if not log_type:
+			skipped.append((i, "unknown event"))
+			continue
+		if not ev.get("employee"):
+			skipped.append((i, "no employee for e-mail"))
+			continue
+		try:
+			when = to_local(ev.get("time"), tz)
+		except (TypeError, ValueError):
+			skipped.append((i, "bad time"))
+			continue
+		if when > now + MAX_FUTURE or when < now - dt.timedelta(days=MAX_AGE_DAYS):
+			skipped.append((i, "time out of range"))
+			continue
+		parsed.append((when, i, ev["employee"], log_type, ev))
+
+	rows = []
+	for when, i, employee, log_type, ev in sorted(parsed, key=lambda p: (p[0], p[1])):
+		if last_type.get(employee) == log_type:
+			skipped.append((i, "repeat of " + log_type))
+			continue
+		last_type[employee] = log_type
+		device = " ".join(str(x) for x in (ev.get("device"), ev.get("event")) if x)[:140]
+		rows.append({"index": i, "employee": employee, "log_type": log_type, "time": when, "device_id": device})
+	return rows, sorted(skipped)

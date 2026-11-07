@@ -43,3 +43,9 @@ Also created on install:
   when the Company's **Send overdue reminders** box is ticked (off by default)
 - Onboarding and offboarding templates with Sri Lankan steps (NIC, EPF number,
   bank code, gratuity check, certificate of service)
+
+## Timeclock (Windows sign-in / idle tracking)
+
+Role **LK Timeclock Agent** and the endpoint
+`/api/method/ictasyst_lk.hr.timeclock_api.log_events`, which the Windows agent in
+`agents/windows-timeclock` uses to create Employee Checkins. Set-up steps are in that folder's README.

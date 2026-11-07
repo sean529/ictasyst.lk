@@ -205,6 +205,18 @@ def setup():
 	create_invoice_series()
 	create_email_template()
 	create_boarding_templates()
+	create_timeclock_role()
+
+
+def create_timeclock_role():
+	"""Role for the API user the Windows timeclock agent signs in with. It has no DocType
+	permissions; the timeclock endpoint checks for it and writes the check-ins itself."""
+	from ictasyst_lk.hr.timeclock import AGENT_ROLE
+
+	if not frappe.db.exists("Role", AGENT_ROLE):
+		frappe.get_doc({"doctype": "Role", "role_name": AGENT_ROLE, "desk_access": 0}).insert(
+			ignore_permissions=True
+		)
 
 
 def invoice_html() -> str:
