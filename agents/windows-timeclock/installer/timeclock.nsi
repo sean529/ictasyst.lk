@@ -26,6 +26,8 @@ VIAddVersionKey "LegalCopyright" "ICT Asyst (Pvt) Ltd"
 !include LogicLib.nsh
 
 !define MUI_ABORTWARNING
+!define MUI_ICON "timeclock.ico"
+!define MUI_UNICON "timeclock.ico"
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "This installs the ICT Asyst timeclock. After setup, sign in from the tray icon with your work Microsoft account and use Clock in / Clock out.$\r$\n$\r$\nNothing is recorded while you are clocked out. The next page says exactly what is recorded."
 !insertmacro MUI_PAGE_WELCOME
@@ -65,6 +67,7 @@ Section "Install"
   File "..\Timeclock.ps1"
   File "..\Install-Timeclock.ps1"
   File "..\Uninstall-Timeclock.ps1"
+  File "timeclock.ico"
   File /oname=STAFF-NOTICE.txt "${NOTICE}"
 !ifdef AWSETUP
   File /oname=activitywatch-setup.exe "${AWSETUP}"
@@ -91,16 +94,17 @@ Section "Install"
 
   CreateShortCut "$INSTDIR\Start Timeclock.lnk" "$WINDIR\System32\conhost.exe" \
     '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
-    "$WINDIR\System32\shell32.dll" 265
+    "$INSTDIR\timeclock.ico"
   SetShellVarContext all
   CreateShortCut "$SMPROGRAMS\${APPNAME}.lnk" "$WINDIR\System32\conhost.exe" \
     '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
-    "$WINDIR\System32\shell32.dll" 265
+    "$INSTDIR\timeclock.ico"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayName" "${APPNAME}"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINSTKEY}" "Publisher" "ICT Asyst (Pvt) Ltd"
+  WriteRegStr HKLM "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\timeclock.ico"
   WriteRegStr HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKLM "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
@@ -118,6 +122,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall-Timeclock.ps1"
   Delete "$INSTDIR\STAFF-NOTICE.txt"
   Delete "$INSTDIR\version.txt"
+  Delete "$INSTDIR\timeclock.ico"
   Delete "$INSTDIR\Start Timeclock.lnk"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

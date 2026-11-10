@@ -452,12 +452,27 @@ ActivityWatch keeps its detail on this PC only; open it from this menu to see it
 Agent version {1}
 "@
 
-function New-DotIcon([Drawing.Color]$Color) {
-	$bmp = New-Object Drawing.Bitmap 16, 16
+function New-TrayIcon([Drawing.Color]$Color) {
+	# The ICT Asyst logo with a status dot (green = clocked in, grey = not) in the corner.
+	$size = [Windows.Forms.SystemInformation]::SmallIconSize.Width
+	if ($size -lt 16) { $size = 16 }
+	$bmp = New-Object Drawing.Bitmap $size, $size
 	$g = [Drawing.Graphics]::FromImage($bmp)
 	$g.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+	$g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 	$g.Clear([Drawing.Color]::Transparent)
-	$g.FillEllipse((New-Object Drawing.SolidBrush $Color), 1, 1, 14, 14)
+	$ico = Join-Path $AppDir 'timeclock.ico'
+	if (Test-Path $ico) {
+		$logo = New-Object Drawing.Icon($ico, $size, $size)
+		$g.DrawIcon($logo, (New-Object Drawing.Rectangle 0, 0, $size, $size))
+		$logo.Dispose()
+		$d = [int][Math]::Round($size * 0.55)
+		$x = $size - $d
+		$g.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::White)), $x - 1, $x - 1, $d + 1, $d + 1)
+		$g.FillEllipse((New-Object Drawing.SolidBrush $Color), $x, $x, $d - 1, $d - 1)
+	} else {
+		$g.FillEllipse((New-Object Drawing.SolidBrush $Color), 1, 1, $size - 2, $size - 2)
+	}
 	$g.Dispose()
 	return [Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
@@ -621,8 +636,8 @@ function Start-Watch($Config) {
 	}
 	Save-Periods $script:Periods
 
-	$script:IconIn = New-DotIcon ([Drawing.Color]::FromArgb(46, 160, 67))
-	$script:IconOut = New-DotIcon ([Drawing.Color]::FromArgb(140, 140, 140))
+	$script:IconIn = New-TrayIcon ([Drawing.Color]::FromArgb(46, 160, 67))
+	$script:IconOut = New-TrayIcon ([Drawing.Color]::FromArgb(140, 140, 140))
 	$script:Tray = New-Object Windows.Forms.NotifyIcon
 	$menu = New-Object Windows.Forms.ContextMenuStrip
 	$script:ItemWho = $menu.Items.Add('')
@@ -667,13 +682,13 @@ function Start-Watch($Config) {
 	})
 
 	if (-not $script:Device) {
-		$script:Tray.ShowBalloonTip(15000, 'ICT Asyst timeclock', 'Sign in with your work Microsoft account: click the dot, then "Sign in with Microsoft".', 'Info')
+		$script:Tray.ShowBalloonTip(15000, 'ICT Asyst timeclock', 'Sign in with your work Microsoft account: click the ICT Asyst icon in the tray, then "Sign in with Microsoft".', 'Info')
 	} elseif ($script:ClockedIn) {
 		Write-Log 'resumed clocked in after restart'
 	} elseif ($Config.Mode -eq 'auto') {
 		Invoke-ClockIn
 	} else {
-		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'Clocked out. Click the dot and choose Clock in when you start work.', 'Info')
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'Clocked out. Click the ICT Asyst icon in the tray and choose Clock in when you start work.', 'Info')
 	}
 
 	$script:Timer = New-Object Windows.Forms.Timer

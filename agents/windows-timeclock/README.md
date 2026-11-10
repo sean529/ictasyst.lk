@@ -19,7 +19,7 @@ shows a message. Each sign-in starts clocked out.
 
 What stays on the PC: window titles and full web addresses (ActivityWatch keeps them locally; the
 person can open them from the tray menu). Nothing records keystrokes or screens. Other Windows
-accounts on the same PC (family members) see a grey dot and record nothing unless someone signs in
+accounts on the same PC (family members) see the icon with a grey dot and record nothing unless someone signs in
 with a work Microsoft account.
 
 ## Why this and not an existing tool
@@ -67,9 +67,9 @@ Work that runs past midnight is counted on the day it happens.
 Send them `ICTAsyst-Timeclock-Setup-<version>.exe`. They double-click it (Windows asks for admin
 rights), read and accept the notice, and finish. ActivityWatch is installed with it. Then:
 
-1. Click the grey dot in the tray → **Sign in with Microsoft...** → sign in with the work account in the
+1. Click the ICT Asyst icon in the tray (grey corner dot = clocked out) → **Sign in with Microsoft...** → sign in with the work account in the
    browser. The ERP checks the account and links this PC to their Employee record.
-2. **Clock in** (the dot turns green) and **Clock out** when they stop.
+2. **Clock in** (the corner dot turns green) and **Clock out** when they stop.
 3. For website time, add **ActivityWatch Web Watcher** from the Chrome Web Store in Chrome or Edge
    (Firefox: Mozilla add-ons, and accept its data notice). Without it, app time still works.
 
