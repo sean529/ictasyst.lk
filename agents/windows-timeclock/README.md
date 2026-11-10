@@ -22,6 +22,10 @@ While clocked in:
 After **60 minutes** away (idle or locked), the agent clocks the person out at the time they left and
 shows a message. Each sign-in starts clocked out.
 
+**Clock-in reminder (1.3.0):** while someone is clocked out, a small window at the bottom right asks them to
+clock in when they sign in to Windows, and again whenever they come back after being away (locked, or 5+ minutes
+without mouse or keyboard). It has **Clock in** and **Not now**; "Not now" leaves it until they are next away.
+
 What stays on the PC: window titles and full web addresses (ActivityWatch keeps them locally; the
 person can open them from the tray menu). Nothing records keystrokes or screens. Other Windows
 accounts on the same PC (family members) see the icon with a grey dot and record nothing unless someone signs in
@@ -93,7 +97,7 @@ cd agents/windows-timeclock/installer
 ```
 
 It needs NSIS (`apt install nsis` on Linux, or NSIS for Windows) and writes
-`dist/ICTAsyst-Agent-Setup-1.2.0.exe`. Then in the ERP: **LK Timeclock Release → New**, version
+`dist/ICTAsyst-Agent-Setup-1.3.0.exe`. Then in the ERP: **LK Timeclock Release → New**, version
 `1.1.0`, attach the .exe (public), tick **Published**, save. The ERP works out the SHA-256.
 
 Every PC checks 5 minutes after start-up and every 12 hours (task *Agent update*, as SYSTEM). If there

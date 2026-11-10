@@ -534,9 +534,47 @@ function Update-Tray {
 	$script:Tray.Text = $text.Substring(0, [Math]::Min(63, $text.Length))
 }
 
+function Show-ClockInPrompt {
+	# A small window at the bottom right when someone comes back to the PC while clocked out,
+	# so they don't forget to clock in. "Not now" leaves it until they are next away.
+	if ($script:Prompt -and -not $script:Prompt.IsDisposed) { return }
+	$f = New-Object Windows.Forms.Form
+	$f.Text = 'ICT Asyst Agent'
+	$f.FormBorderStyle = 'FixedToolWindow'
+	$f.StartPosition = 'Manual'
+	$f.TopMost = $true
+	$f.ShowInTaskbar = $false
+	$f.ClientSize = New-Object Drawing.Size 300, 110
+	$f.Font = New-Object Drawing.Font('Segoe UI', 9.5)
+	$area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+	$f.Location = New-Object Drawing.Point ($area.Right - $f.Width - 12), ($area.Bottom - $f.Height - 12)
+	$label = New-Object Windows.Forms.Label
+	$label.Text = "Welcome back. You are clocked out.`nClock in now if you are starting work."
+	$label.SetBounds(14, 12, 276, 44)
+	$in = New-Object Windows.Forms.Button
+	$in.Text = 'Clock in'
+	$in.SetBounds(104, 66, 90, 30)
+	$in.add_Click({ $script:Prompt.Close(); Invoke-ClockIn })
+	$later = New-Object Windows.Forms.Button
+	$later.Text = 'Not now'
+	$later.SetBounds(200, 66, 90, 30)
+	$later.add_Click({ $script:Prompt.Close() })
+	$f.Controls.AddRange(@($label, $in, $later))
+	$f.add_FormClosed({ $script:Prompt.Dispose(); $script:Prompt = $null })
+	$script:Prompt = $f
+	$f.Show()
+	$f.Activate()
+	Write-Log 'clock-in reminder shown'
+}
+
+function Close-ClockInPrompt {
+	if ($script:Prompt -and -not $script:Prompt.IsDisposed) { $script:Prompt.Close() }
+}
+
 function Invoke-ClockIn {
 	if ($script:ClockedIn -or -not $script:Device) { return }
 	$now = Get-Date
+	Close-ClockInPrompt
 	$script:ClockedIn = $true
 	$script:State = 'active'
 	$script:Current = [pscustomobject]@{ start = $now; end = $now; open = $true }
@@ -617,6 +655,15 @@ function Invoke-Tick {
 			if (($now - $script:LastSave).TotalMinutes -ge 1) { Save-Periods $script:Periods; $script:LastSave = $now }
 		} elseif ($cfg.Mode -eq 'auto' -and $script:Device -and -not $locked -and $idleMs -lt 60000) {
 			Invoke-ClockIn
+		} elseif ($script:Device) {
+			# Clocked out: once they have been away (locked, or idle for IdleMinutes) and use the
+			# mouse or keyboard again, ask them to clock in.
+			if ($locked -or $idleMs -ge ([int]$cfg.IdleMinutes * 60000)) {
+				$script:WasAway = $true
+			} elseif ($script:WasAway -and $idleMs -lt 60000) {
+				$script:WasAway = $false
+				Show-ClockInPrompt
+			}
 		}
 		Update-Tray
 		$queued = @(Get-ChildItem $QueueDir -Filter '*.json' -ErrorAction SilentlyContinue).Count
@@ -658,6 +705,8 @@ function Start-Watch($Config) {
 	$script:UsageMinutes = 10
 	$script:LastUsage = Get-Date
 	$script:UsageDue = $true   # catch up on earlier days at start
+	$script:WasAway = $false   # set while clocked out and away; the next activity shows the clock-in reminder
+	$script:Prompt = $null
 
 	# A period left open: carry on if it was saved in the last 3 minutes (agent restart or update),
 	# otherwise close it (sign-out, shut-down, power cut) and send the clock-out at its last saved time.
@@ -724,7 +773,7 @@ function Start-Watch($Config) {
 	} elseif ($Config.Mode -eq 'auto') {
 		Invoke-ClockIn
 	} else {
-		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst Agent', 'Clocked out. Click the ICT Asyst icon in the tray and choose Clock in when you start work.', 'Info')
+		Show-ClockInPrompt
 	}
 
 	$script:Timer = New-Object Windows.Forms.Timer
