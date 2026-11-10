@@ -517,6 +517,7 @@ function Invoke-ClockIn {
 	$script:Periods = @($script:Periods) + $script:Current
 	Save-Periods $script:Periods
 	Add-QueuedEvent 'clockin' $now
+	$script:LastUsage = $now.AddMinutes(-($script:UsageMinutes - 2))   # first activity upload 2 minutes after clocking in
 	if ($script:Config.TrackUsage) { Start-ActivityWatch }
 	Update-Tray
 }
@@ -528,6 +529,7 @@ function Invoke-ClockOut([datetime]$When, [string]$Message) {
 	$script:Current.open = $false
 	Save-Periods $script:Periods
 	Add-QueuedEvent 'clockout' $When
+	$script:UsageDue = $true   # send the day's activity totals at the next tick
 	$script:State = 'active'
 	if ($script:Tray) { Update-Tray }
 	if ($Message) { $script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', $Message, 'Info') }
@@ -596,8 +598,9 @@ function Invoke-Tick {
 			$script:LastFlush = $now
 			Send-Queue $cfg
 		}
-		if (($now - $script:LastUsage).TotalMinutes -ge 30) {
+		if ($script:UsageDue -or ($script:ClockedIn -and ($now - $script:LastUsage).TotalMinutes -ge $script:UsageMinutes)) {
 			$script:LastUsage = $now
+			$script:UsageDue = $false
 			Send-Usage $cfg
 		}
 	} catch {
@@ -621,7 +624,10 @@ function Start-Watch($Config) {
 	$script:AwaySince = Get-Date
 	$script:LastSave = Get-Date
 	$script:LastFlush = (Get-Date).AddMinutes(-5)
-	$script:LastUsage = (Get-Date).AddMinutes(-28)   # first usage upload about 2 minutes after start
+	# Activity totals go up every 10 minutes while clocked in, and once more after clocking out.
+	$script:UsageMinutes = 10
+	$script:LastUsage = Get-Date
+	$script:UsageDue = $true   # catch up on earlier days at start
 
 	# A period left open: carry on if it was saved in the last 3 minutes (agent restart or update),
 	# otherwise close it (sign-out, shut-down, power cut) and send the clock-out at its last saved time.

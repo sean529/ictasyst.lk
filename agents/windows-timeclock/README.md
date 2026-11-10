@@ -10,7 +10,7 @@ While clocked in:
    idle time are not counted as work. Frappe HR's auto attendance turns these into attendance
    and hours worked (see *Hours and lunch* below).
 2. **App and website time**: [ActivityWatch](https://activitywatch.net) (open source,
-   MPL-2.0) runs on the PC. The agent sends **daily totals inside clocked-in time only** to
+   MPL-2.0) runs on the PC. The agent sends **daily totals inside clocked-in time only** (every 10 minutes while clocked in, and at clock-out) to
    **LK Daily Activity**: active minutes, minutes per app (e.g. `EXCEL.EXE`) and minutes per
    website domain (e.g. `docs.google.com`).
 
