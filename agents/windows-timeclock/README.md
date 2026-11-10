@@ -1,4 +1,7 @@
-# Windows timeclock agent
+# ICT Asyst Agent (Windows timeclock)
+
+Shown to staff as **ICT Asyst Agent** from 1.1.0 (it was "ICT Asyst Timeclock"). Files, the install folder,
+scheduled tasks and the uninstall entry keep their Timeclock names so older PCs update in place.
 
 For staff working on **their own Windows PCs**. One setup .exe installs it. The person signs in once
 with their **work Microsoft account**, then uses **Clock in / Clock out** in the tray.
@@ -64,7 +67,7 @@ Work that runs past midnight is counted on the day it happens.
 
 ## Install on a staff member's PC
 
-Send them `ICTAsyst-Timeclock-Setup-<version>.exe`. They double-click it (Windows asks for admin
+Send them `ICTAsyst-Agent-Setup-<version>.exe`. They double-click it (Windows asks for admin
 rights), read and accept the notice, and finish. ActivityWatch is installed with it. Then:
 
 1. Click the ICT Asyst icon in the tray (grey corner dot = clocked out) → **Sign in with Microsoft...** → sign in with the work account in the
@@ -73,7 +76,7 @@ rights), read and accept the notice, and finish. ActivityWatch is installed with
 3. For website time, add **ActivityWatch Web Watcher** from the Chrome Web Store in Chrome or Edge
    (Firefox: Mozilla add-ons, and accept its data notice). Without it, app time still works.
 
-Silent install for IT: `ICTAsyst-Timeclock-Setup-1.0.0.exe /S`. Uninstall from *Settings → Apps*, or
+Silent install for IT: `ICTAsyst-Agent-Setup-1.0.0.exe /S`. Uninstall from *Settings → Apps*, or
 `"C:\Program Files\ICTAsyst\Timeclock\Uninstall.exe" /S`.
 
 No passwords or API keys are on the PC. Each sign-in gets its own device key, stored encrypted (Windows
@@ -88,7 +91,7 @@ cd agents/windows-timeclock/installer
 ```
 
 It needs NSIS (`apt install nsis` on Linux, or NSIS for Windows) and writes
-`dist/ICTAsyst-Timeclock-Setup-1.1.0.exe`. Then in the ERP: **LK Timeclock Release → New**, version
+`dist/ICTAsyst-Agent-Setup-1.1.0.exe`. Then in the ERP: **LK Timeclock Release → New**, version
 `1.1.0`, attach the .exe (public), tick **Published**, save. The ERP works out the SHA-256.
 
 Every PC checks 5 minutes after start-up and every 12 hours (task *Timeclock update*, as SYSTEM). If there

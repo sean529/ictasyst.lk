@@ -1,6 +1,6 @@
 # Notice to staff: working-time records on your own computer (draft)
 
-From **[date]**, ICT Asyst (Pvt) Ltd asks you to install a small timeclock program on the Windows
+From **[date]**, ICT Asyst (Pvt) Ltd asks you to install a small program, the ICT Asyst Agent, on the Windows
 computer you use for work. It is your own device, so please read this and sign below before it is
 installed.
 
@@ -37,7 +37,7 @@ Program and website totals for 12 months, then deleted.
 **Your rights:** under the Personal Data Protection Act, No. 9 of 2022, you can ask to see your
 records, ask for mistakes to be corrected, and raise concerns with [HR contact]. If a record is
 wrong (for example you forgot to clock out), tell HR and it will be corrected. When you leave the
-company, you can uninstall it from Settings > Apps (ICT Asyst Timeclock).
+company, you can uninstall it from Settings > Apps (ICT Asyst Agent).
 
 **Updates:** the company may install new versions of the program automatically. A new version will
 not record anything beyond this notice without a new notice to you first.
@@ -46,6 +46,6 @@ Questions: [HR contact name, e-mail].
 
 ---
 
-I have read this notice and agree to the timeclock program being installed on my computer.
+I have read this notice and agree to the ICT Asyst Agent being installed on my computer.
 
 Name: ____________________  Signature: ____________________  Date: ____________

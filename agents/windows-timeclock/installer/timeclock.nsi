@@ -4,7 +4,10 @@ Unicode true
 !ifndef VERSION
   !error "VERSION not defined"
 !endif
-!define APPNAME "ICT Asyst Timeclock"
+!define APPNAME "ICT Asyst Agent"
+; Shown as "ICT Asyst Timeclock" up to 1.0.2. The install folder, uninstall key and scheduled
+; tasks keep their Timeclock names, so those PCs update in place.
+!define OLDNAME "ICT Asyst Timeclock"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ICTAsystTimeclock"
 !define PS '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass'
 
@@ -29,15 +32,15 @@ VIAddVersionKey "LegalCopyright" "ICT Asyst (Pvt) Ltd"
 !define MUI_ICON "timeclock.ico"
 !define MUI_UNICON "timeclock.ico"
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "This installs the ICT Asyst timeclock. After setup, sign in from the tray icon with your work Microsoft account and use Clock in / Clock out.$\r$\n$\r$\nNothing is recorded while you are clocked out. The next page says exactly what is recorded."
+!define MUI_WELCOMEPAGE_TEXT "This installs the ICT Asyst Agent. After setup, sign in from the tray icon with your work Microsoft account and use Clock in / Clock out.$\r$\n$\r$\nNothing is recorded while you are clocked out. The next page says exactly what is recorded."
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_LICENSEPAGE_TEXT_TOP "Please read what the timeclock records."
+!define MUI_LICENSEPAGE_TEXT_TOP "Please read what the ICT Asyst Agent records."
 !define MUI_LICENSEPAGE_CHECKBOX
-!define MUI_LICENSEPAGE_CHECKBOX_TEXT "I have read this notice and agree to the timeclock being installed on my computer"
+!define MUI_LICENSEPAGE_CHECKBOX_TEXT "I have read this notice and agree to the ICT Asyst Agent being installed on my computer"
 !insertmacro MUI_PAGE_LICENSE "${NOTICE}"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Start the timeclock now"
+!define MUI_FINISHPAGE_RUN_TEXT "Start ICT Asyst Agent now"
 !define MUI_FINISHPAGE_RUN_FUNCTION StartTray
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -81,7 +84,7 @@ Section "Install"
   Pop $0
   ${If} $0 != 0
     DetailPrint "Set-up script failed ($0)."
-    MessageBox MB_ICONSTOP "The timeclock could not be set up (code $0). Please send a screenshot of this window to IT." /SD IDOK
+    MessageBox MB_ICONSTOP "ICT Asyst Agent could not be set up (code $0). Please send a screenshot of this window to IT." /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
@@ -95,7 +98,11 @@ Section "Install"
   CreateShortCut "$INSTDIR\Start Timeclock.lnk" "$WINDIR\System32\conhost.exe" \
     '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
     "$INSTDIR\timeclock.ico"
+  CreateShortCut "$INSTDIR\ICT Asyst Agent.lnk" "$WINDIR\System32\conhost.exe" \
+    '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
+    "$INSTDIR\timeclock.ico"
   SetShellVarContext all
+  Delete "$SMPROGRAMS\${OLDNAME}.lnk"
   CreateShortCut "$SMPROGRAMS\${APPNAME}.lnk" "$WINDIR\System32\conhost.exe" \
     '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
     "$INSTDIR\timeclock.ico"
@@ -124,11 +131,13 @@ Section "Uninstall"
   Delete "$INSTDIR\version.txt"
   Delete "$INSTDIR\timeclock.ico"
   Delete "$INSTDIR\Start Timeclock.lnk"
+  Delete "$INSTDIR\ICT Asyst Agent.lnk"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   RMDir "$PROGRAMFILES64\ICTAsyst"
   SetShellVarContext all
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${OLDNAME}.lnk"
   DeleteRegKey HKLM "${UNINSTKEY}"
   ${EnableX64FSRedirection}
 SectionEnd

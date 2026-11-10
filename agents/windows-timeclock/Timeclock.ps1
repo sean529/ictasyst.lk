@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  ICT Asyst LK timeclock agent for staff working on their own Windows PCs.
+  ICT Asyst Agent (timeclock) for staff working on their own Windows PCs.
+  Files, tasks and folders keep the 'Timeclock' name so 1.0.x PCs update in place.
 
 .DESCRIPTION
   A tray icon. The person signs in once with their work Microsoft account, then uses
@@ -164,8 +165,8 @@ function Invoke-MicrosoftSignIn($Config) {
 				if ((Get-QueryValue $query 'state') -ne $state) { $err = 'Sign-in did not match. Try again.' }
 				elseif (Get-QueryValue $query 'error') { $err = Get-QueryValue $query 'error_description' }
 				else { $code = Get-QueryValue $query 'code' }
-				$msg = if ($code) { 'Signed in. You can close this tab and go back to the timeclock.' } else { "Sign-in failed: $err" }
-				$html = "<html><body style='font-family:Segoe UI,sans-serif;padding:40px'><h2>ICT Asyst timeclock</h2><p>$([Security.SecurityElement]::Escape($msg))</p></body></html>"
+				$msg = if ($code) { 'Signed in. You can close this tab and go back to the ICT Asyst Agent.' } else { "Sign-in failed: $err" }
+				$html = "<html><body style='font-family:Segoe UI,sans-serif;padding:40px'><h2>ICT Asyst Agent</h2><p>$([Security.SecurityElement]::Escape($msg))</p></body></html>"
 				$body = [Text.Encoding]::UTF8.GetBytes($html)
 				$head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
 				$stream.Write($head, 0, $head.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
@@ -205,7 +206,7 @@ function Invoke-SignedOut([string]$Why) {
 	$script:Device = $null
 	if ($script:Tray) {
 		Update-Tray
-		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'You are signed out of the timeclock. Sign in again from the tray icon.', 'Warning')
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst Agent', 'You are signed out of the ICT Asyst Agent. Sign in again from the tray icon.', 'Warning')
 	}
 }
 
@@ -420,7 +421,7 @@ function Invoke-Update($Config) {
 	$dir = Join-Path $Root 'update'
 	New-Item -ItemType Directory -Force -Path $dir | Out-Null
 	& icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-	$file = Join-Path $dir "ICTAsyst-Timeclock-Setup-$($release.version).exe"
+	$file = Join-Path $dir "ICTAsyst-Agent-Setup-$($release.version).exe"
 	Write-Log "downloading $($release.version)"
 	Invoke-WebRequest -Uri $release.url -OutFile $file -UseBasicParsing -TimeoutSec 600
 	$hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
@@ -502,9 +503,9 @@ function Update-Tray {
 		$script:ItemClock.Text = 'Clock in'
 		$script:ItemStatus.Text = 'Clocked out: nothing is being recorded'
 	}
-	$script:ItemWho.Text = if ($signedIn) { "Signed in as $($script:Device.name) ($($script:Device.email))" } else { 'ICT Asyst timeclock' }
+	$script:ItemWho.Text = if ($signedIn) { "Signed in as $($script:Device.name) ($($script:Device.email))" } else { 'ICT Asyst Agent' }
 	$script:ItemToday.Text = '{0}h {1:00}m clocked in today' -f [int][Math]::Floor($mins / 60), [int]($mins % 60)
-	$text = 'ICT Asyst timeclock: ' + $(if (-not $signedIn) { 'not signed in' } elseif ($script:ClockedIn) { 'clocked in' } else { 'clocked out' })
+	$text = 'ICT Asyst Agent: ' + $(if (-not $signedIn) { 'not signed in' } elseif ($script:ClockedIn) { 'clocked in' } else { 'clocked out' })
 	$script:Tray.Text = $text.Substring(0, [Math]::Min(63, $text.Length))
 }
 
@@ -532,17 +533,17 @@ function Invoke-ClockOut([datetime]$When, [string]$Message) {
 	$script:UsageDue = $true   # send the day's activity totals at the next tick
 	$script:State = 'active'
 	if ($script:Tray) { Update-Tray }
-	if ($Message) { $script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', $Message, 'Info') }
+	if ($Message) { $script:Tray.ShowBalloonTip(10000, 'ICT Asyst Agent', $Message, 'Info') }
 }
 
 function Invoke-SignInClick {
 	try {
 		$script:Device = Invoke-MicrosoftSignIn $script:Config
 		Update-Tray
-		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', "Signed in as $($script:Device.name). Choose Clock in when you start work.", 'Info')
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst Agent', "Signed in as $($script:Device.name). Choose Clock in when you start work.", 'Info')
 	} catch {
 		Write-Log "sign-in failed: $($_.Exception.Message)"
-		[void][Windows.Forms.MessageBox]::Show("Sign-in did not work.`n`n$($_.Exception.Message)", 'ICT Asyst timeclock')
+		[void][Windows.Forms.MessageBox]::Show("Sign-in did not work.`n`n$($_.Exception.Message)", 'ICT Asyst Agent')
 	}
 }
 
@@ -663,9 +664,9 @@ function Start-Watch($Config) {
 		$menu.Items.Add('See my activity (ActivityWatch)').add_Click({ Start-Process 'http://localhost:5600' })
 	}
 	$menu.Items.Add('What is recorded').add_Click({
-		[void][Windows.Forms.MessageBox]::Show(($script:NoticeText -f $script:Config.IdleMinutes, $AgentVersion), 'ICT Asyst timeclock')
+		[void][Windows.Forms.MessageBox]::Show(($script:NoticeText -f $script:Config.IdleMinutes, $AgentVersion), 'ICT Asyst Agent')
 	})
-	$script:ItemSignOut = $menu.Items.Add('Sign out of the timeclock')
+	$script:ItemSignOut = $menu.Items.Add('Sign out of ICT Asyst Agent')
 	$script:ItemSignOut.add_Click({
 		if ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null }
 		Send-Queue $script:Config 15
@@ -688,13 +689,13 @@ function Start-Watch($Config) {
 	})
 
 	if (-not $script:Device) {
-		$script:Tray.ShowBalloonTip(15000, 'ICT Asyst timeclock', 'Sign in with your work Microsoft account: click the ICT Asyst icon in the tray, then "Sign in with Microsoft".', 'Info')
+		$script:Tray.ShowBalloonTip(15000, 'ICT Asyst Agent', 'Sign in with your work Microsoft account: click the ICT Asyst icon in the tray, then "Sign in with Microsoft".', 'Info')
 	} elseif ($script:ClockedIn) {
 		Write-Log 'resumed clocked in after restart'
 	} elseif ($Config.Mode -eq 'auto') {
 		Invoke-ClockIn
 	} else {
-		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'Clocked out. Click the ICT Asyst icon in the tray and choose Clock in when you start work.', 'Info')
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst Agent', 'Clocked out. Click the ICT Asyst icon in the tray and choose Clock in when you start work.', 'Info')
 	}
 
 	$script:Timer = New-Object Windows.Forms.Timer
