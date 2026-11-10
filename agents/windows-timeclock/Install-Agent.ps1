@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  Sets up the ICT Asyst LK timeclock on a Windows 10/11 PC. The setup .exe runs this for you;
+  Sets up the ICT Asyst Agent on a Windows 10/11 PC. The setup .exe runs this for you;
   run it by hand (as administrator) only when installing from the folder.
 
 .EXAMPLE
-  .\Install-Timeclock.ps1 -TenantId <tenant> -ClientId <app id> -TrackUsage -ActivityWatchSetup .\activitywatch-setup.exe
+  .\Install-Agent.ps1 -TenantId <tenant> -ClientId <app id> -TrackUsage -ActivityWatchSetup .\activitywatch-setup.exe
 #>
 [CmdletBinding()]
 param(
@@ -32,8 +32,8 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 # The agent runs from wherever this script is (the setup .exe puts both in Program Files).
 $AppDir = $PSScriptRoot
-$Script = Join-Path $AppDir 'Timeclock.ps1'
-$Root = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
+$Script = Join-Path $AppDir 'Agent.ps1'
+$Root = Join-Path $env:ProgramData 'ICTAsyst\Agent'
 
 # Settings: read by everyone, changed by admins only. No passwords or keys are stored here:
 # each person signs in with Microsoft and gets their own device key, kept in their profile.
@@ -99,7 +99,7 @@ $common = @'
 $watchXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>ICT Asyst LK timeclock: tray Clock in / Clock out.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>ICT Asyst Agent: tray Clock in / Clock out.</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><GroupId>S-1-5-32-545</GroupId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
 $($common -f 'PT0S', 'Parallel', 'false')
@@ -111,7 +111,7 @@ $($common -f 'PT0S', 'Parallel', 'false')
 $updateXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>ICT Asyst LK timeclock: installs new versions published in the HR system.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>ICT Asyst Agent: installs new versions published in the HR system.</Description></RegistrationInfo>
   <Triggers>
     <BootTrigger><Enabled>true</Enabled><Delay>PT5M</Delay></BootTrigger>
     <TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T09:00:00</StartBoundary><Repetition><Interval>PT12H</Interval></Repetition></TimeTrigger>
@@ -123,11 +123,21 @@ $($common -f 'PT30M', 'IgnoreNew', 'true')
 "@
 
 $folder = '\ICT Asyst\'
-# Tasks from earlier versions of the agent
-foreach ($old in 'Timeclock sign-out', 'Timeclock send') {
-	Unregister-ScheduledTask -TaskPath $folder -TaskName $old -Confirm:$false -ErrorAction SilentlyContinue
-}
-Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock session' -Xml $watchXml -Force | Out-Null
-Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock update' -Xml $updateXml -Force | Out-Null
+Register-ScheduledTask -TaskPath $folder -TaskName 'Agent session' -Xml $watchXml -Force | Out-Null
+Register-ScheduledTask -TaskPath $folder -TaskName 'Agent update' -Xml $updateXml -Force | Out-Null
 
-Write-Host 'Timeclock set up. It starts at each sign-in; sign in with your work Microsoft account from the tray icon.'
+# Up to 1.1.0 the agent was named Timeclock. Remove its tasks (not stopped: an update may be running
+# from one), its uninstall entry and its files. The setup leaves a hand-over Timeclock.ps1 in the old
+# folder for a tray app that is still running; the Agent update task deletes the folder later.
+Get-ScheduledTask -TaskPath $folder -ErrorAction SilentlyContinue | Where-Object TaskName -like 'Timeclock*' |
+	ForEach-Object { Unregister-ScheduledTask -InputObject $_ -Confirm:$false -ErrorAction SilentlyContinue }
+Remove-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ICTAsystTimeclock' -Recurse -Force -ErrorAction SilentlyContinue
+$oldApp = Join-Path (Split-Path $AppDir -Parent) 'Timeclock'
+if (Test-Path $oldApp) {
+	Get-ChildItem $oldApp -Force | Where-Object { $_.Name -notin 'Timeclock.ps1', 'version.txt' } |
+		Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+$oldData = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
+Remove-Item (Join-Path $oldData 'config.json') -Force -ErrorAction SilentlyContinue
+
+Write-Host 'ICT Asyst Agent set up. It starts at each sign-in; sign in with your work Microsoft account from the tray icon.'

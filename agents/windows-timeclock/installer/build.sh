@@ -29,5 +29,5 @@ if [[ -n "$AW" ]]; then
 else
 	echo "warning: no ActivityWatch setup given; app and website time needs ActivityWatch installed separately" >&2
 fi
-makensis "${ARGS[@]}" timeclock.nsi
+makensis "${ARGS[@]}" agent.nsi
 sha256sum "dist/ICTAsyst-Agent-Setup-$VERSION.exe"

@@ -1,7 +1,9 @@
-# ICT Asyst Agent (Windows timeclock)
+# ICT Asyst Agent (Windows)
 
-Shown to staff as **ICT Asyst Agent** from 1.1.0 (it was "ICT Asyst Timeclock"). Files, the install folder,
-scheduled tasks and the uninstall entry keep their Timeclock names so older PCs update in place.
+Shown to staff as **ICT Asyst Agent** from 1.1.0 (it was "ICT Asyst Timeclock"). From 1.2.0 the files,
+install folder, scheduled tasks and uninstall entry are named Agent too. A PC updating from 1.1.0 or older
+keeps its sign-in and any open clock-in; the old Timeclock folders are removed at the next update check.
+The ERP side (LK Timeclock Device / Release, `timeclock_api`) keeps its names so older agents can still update.
 
 For staff working on **their own Windows PCs**. One setup .exe installs it. The person signs in once
 with their **work Microsoft account**, then uses **Clock in / Clock out** in the tray.
@@ -77,7 +79,7 @@ rights), read and accept the notice, and finish. ActivityWatch is installed with
    (Firefox: Mozilla add-ons, and accept its data notice). Without it, app time still works.
 
 Silent install for IT: `ICTAsyst-Agent-Setup-1.0.0.exe /S`. Uninstall from *Settings → Apps*, or
-`"C:\Program Files\ICTAsyst\Timeclock\Uninstall.exe" /S`.
+`"C:\Program Files\ICTAsyst\Agent\Uninstall.exe" /S`.
 
 No passwords or API keys are on the PC. Each sign-in gets its own device key, stored encrypted (Windows
 DPAPI) in that Windows account's profile. **To cut a PC off** (someone leaves, a laptop is lost): HR →
@@ -91,10 +93,10 @@ cd agents/windows-timeclock/installer
 ```
 
 It needs NSIS (`apt install nsis` on Linux, or NSIS for Windows) and writes
-`dist/ICTAsyst-Agent-Setup-1.1.0.exe`. Then in the ERP: **LK Timeclock Release → New**, version
+`dist/ICTAsyst-Agent-Setup-1.2.0.exe`. Then in the ERP: **LK Timeclock Release → New**, version
 `1.1.0`, attach the .exe (public), tick **Published**, save. The ERP works out the SHA-256.
 
-Every PC checks 5 minutes after start-up and every 12 hours (task *Timeclock update*, as SYSTEM). If there
+Every PC checks 5 minutes after start-up and every 12 hours (task *Agent update*, as SYSTEM). If there
 is a newer published version it downloads it from erp.ictasyst.lk only, refuses it unless the SHA-256
 matches, installs it silently, and the tray app restarts itself on the new version. Anyone clocked in
 stays clocked in. *LK Timeclock Device → Agent version* shows which PCs have updated.
@@ -102,18 +104,18 @@ stays clocked in. *LK Timeclock Device → Agent version* shows which PCs have u
 Untick **Published** to stop a release going out. To roll back, publish a fix with a higher version.
 
 Once you have a code-signing certificate, sign the .exe (`osslsigncode` on Linux, `signtool` on
-Windows) and build with the certificate's thumbprint passed to `Install-Timeclock.ps1 -SignerThumbprint`
-(edit the `nsExec` line in `timeclock.nsi`); PCs then refuse updates not signed with it. Signing also
+Windows) and build with the certificate's thumbprint passed to `Install-Agent.ps1 -SignerThumbprint`
+(edit the `nsExec` line in `agent.nsi`); PCs then refuse updates not signed with it. Signing also
 stops the Windows SmartScreen warning on first install.
 
 ## Pieces
 
-- `Timeclock.ps1`: tray app (`-Watch`, checks lock and idle every 15 s, Microsoft sign-in, sends
-  check-ins and activity) and updater (`-Update`). Per-user data in `%LOCALAPPDATA%\ICTAsyst\Timeclock`:
+- `Agent.ps1`: tray app (`-Watch`, checks lock and idle every 15 s, Microsoft sign-in, sends
+  check-ins and activity) and updater (`-Update`). Per-user data in `%LOCALAPPDATA%\ICTAsyst\Agent`:
   `queue\` (check-ins not yet sent), `periods.json` (clocked-in periods, 7 days), `device.bin`
-  (device key, encrypted), `timeclock.log`. Settings in `C:\ProgramData\ICTAsyst\Timeclock\config.json`.
-- `Install-Timeclock.ps1` / `Uninstall-Timeclock.ps1`: run by the setup .exe.
-- `installer/`: `timeclock.nsi` (NSIS script) and `build.sh`.
+  (device key, encrypted), `agent.log`. Settings in `C:\ProgramData\ICTAsyst\Agent\config.json`.
+- `Install-Agent.ps1` / `Uninstall-Agent.ps1`: run by the setup .exe.
+- `installer/`: `agent.nsi` (NSIS script), `handover.ps1` (left in the old Timeclock folder when updating from 1.1.0 or older) and `build.sh`.
 - Server (`apps/ictasyst_lk/ictasyst_lk/hr/`): `timeclock_auth.py` (`register_device`: checks the Microsoft
   ID token against the tenant's keys, links the PC to the Employee), `timeclock_api.py` (`log_events`,
   `log_usage`, `latest_release`, Attendance lunch rule).

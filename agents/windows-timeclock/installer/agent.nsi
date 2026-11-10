@@ -1,19 +1,22 @@
-; ICT Asyst LK timeclock: one setup .exe (NSIS, zlib licence, https://nsis.sourceforge.io).
+; ICT Asyst Agent: one setup .exe (NSIS, zlib licence, https://nsis.sourceforge.io).
 ; Build with build.sh (Linux or Windows with makensis). Values come from build.sh as /D defines.
 Unicode true
 !ifndef VERSION
   !error "VERSION not defined"
 !endif
 !define APPNAME "ICT Asyst Agent"
-; Shown as "ICT Asyst Timeclock" up to 1.0.2. The install folder, uninstall key and scheduled
-; tasks keep their Timeclock names, so those PCs update in place.
+; Up to 1.1.0 it installed to ...\ICTAsyst\Timeclock (shown as "ICT Asyst Timeclock" up to 1.0.2).
+; Install-Agent.ps1 removes the old tasks, uninstall entry and files; this script leaves a hand-over
+; Timeclock.ps1 there so a running older tray app restarts into the new one.
 !define OLDNAME "ICT Asyst Timeclock"
-!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ICTAsystTimeclock"
+!define OLDDIR "$PROGRAMFILES64\ICTAsyst\Timeclock"
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ICTAsystAgent"
 !define PS '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass'
+!define TARGET '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Agent.ps1" -Watch'
 
 Name "${APPNAME}"
 OutFile "${OUTFILE}"
-InstallDir "$PROGRAMFILES64\ICTAsyst\Timeclock"
+InstallDir "$PROGRAMFILES64\ICTAsyst\Agent"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 VIProductVersion "${VERSION}.0"
@@ -29,8 +32,8 @@ VIAddVersionKey "LegalCopyright" "ICT Asyst (Pvt) Ltd"
 !include LogicLib.nsh
 
 !define MUI_ABORTWARNING
-!define MUI_ICON "timeclock.ico"
-!define MUI_UNICON "timeclock.ico"
+!define MUI_ICON "agent.ico"
+!define MUI_UNICON "agent.ico"
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "This installs the ICT Asyst Agent. After setup, sign in from the tray icon with your work Microsoft account and use Clock in / Clock out.$\r$\n$\r$\nNothing is recorded while you are clocked out. The next page says exactly what is recorded."
 !insertmacro MUI_PAGE_WELCOME
@@ -61,16 +64,16 @@ FunctionEnd
 
 Function StartTray
   ; explorer.exe opens the shortcut as the signed-in user, not as administrator.
-  Exec '"$WINDIR\explorer.exe" "$INSTDIR\Start Timeclock.lnk"'
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\ICT Asyst Agent.lnk"'
 FunctionEnd
 
 Section "Install"
   ${DisableX64FSRedirection}
   SetOutPath "$INSTDIR"
-  File "..\Timeclock.ps1"
-  File "..\Install-Timeclock.ps1"
-  File "..\Uninstall-Timeclock.ps1"
-  File "timeclock.ico"
+  File "..\Agent.ps1"
+  File "..\Install-Agent.ps1"
+  File "..\Uninstall-Agent.ps1"
+  File "agent.ico"
   File /oname=STAFF-NOTICE.txt "${NOTICE}"
 !ifdef AWSETUP
   File /oname=activitywatch-setup.exe "${AWSETUP}"
@@ -80,7 +83,7 @@ Section "Install"
 !endif
 
   DetailPrint "Setting up scheduled tasks and settings..."
-  nsExec::ExecToLog '${PS} -File "$INSTDIR\Install-Timeclock.ps1" -Server "${SERVER}" -TenantId "${TENANT}" -ClientId "${CLIENTID}" -TrackUsage${AWARG}'
+  nsExec::ExecToLog '${PS} -File "$INSTDIR\Install-Agent.ps1" -Server "${SERVER}" -TenantId "${TENANT}" -ClientId "${CLIENTID}" -TrackUsage${AWARG}'
   Pop $0
   ${If} $0 != 0
     DetailPrint "Set-up script failed ($0)."
@@ -95,23 +98,27 @@ Section "Install"
   FileWrite $1 "${VERSION}"
   FileClose $1
 
-  CreateShortCut "$INSTDIR\Start Timeclock.lnk" "$WINDIR\System32\conhost.exe" \
-    '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
-    "$INSTDIR\timeclock.ico"
-  CreateShortCut "$INSTDIR\ICT Asyst Agent.lnk" "$WINDIR\System32\conhost.exe" \
-    '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
-    "$INSTDIR\timeclock.ico"
+  CreateShortCut "$INSTDIR\ICT Asyst Agent.lnk" "$WINDIR\System32\conhost.exe" '${TARGET}' "$INSTDIR\agent.ico"
   SetShellVarContext all
   Delete "$SMPROGRAMS\${OLDNAME}.lnk"
-  CreateShortCut "$SMPROGRAMS\${APPNAME}.lnk" "$WINDIR\System32\conhost.exe" \
-    '--headless "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\Timeclock.ps1" -Watch' \
-    "$INSTDIR\timeclock.ico"
+  CreateShortCut "$SMPROGRAMS\${APPNAME}.lnk" "$WINDIR\System32\conhost.exe" '${TARGET}' "$INSTDIR\agent.ico"
+
+  ; A tray app from 1.1.0 or older may still be running from the old folder. Its Timeclock.ps1 becomes
+  ; a hand-over to Agent.ps1, and the version change there makes that tray app restart through it.
+  ${If} ${FileExists} "${OLDDIR}\Timeclock.ps1"
+    SetOutPath "${OLDDIR}"
+    File /oname=Timeclock.ps1 "handover.ps1"
+    FileOpen $1 "${OLDDIR}\version.txt" w
+    FileWrite $1 "${VERSION}"
+    FileClose $1
+    SetOutPath "$INSTDIR"
+  ${EndIf}
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayName" "${APPNAME}"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINSTKEY}" "Publisher" "ICT Asyst (Pvt) Ltd"
-  WriteRegStr HKLM "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\timeclock.ico"
+  WriteRegStr HKLM "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\agent.ico"
   WriteRegStr HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKLM "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
@@ -122,18 +129,18 @@ SectionEnd
 
 Section "Uninstall"
   ${DisableX64FSRedirection}
-  nsExec::ExecToLog '${PS} -File "$INSTDIR\Uninstall-Timeclock.ps1"'
+  nsExec::ExecToLog '${PS} -File "$INSTDIR\Uninstall-Agent.ps1"'
   Pop $0
-  Delete "$INSTDIR\Timeclock.ps1"
-  Delete "$INSTDIR\Install-Timeclock.ps1"
-  Delete "$INSTDIR\Uninstall-Timeclock.ps1"
+  Delete "$INSTDIR\Agent.ps1"
+  Delete "$INSTDIR\Install-Agent.ps1"
+  Delete "$INSTDIR\Uninstall-Agent.ps1"
   Delete "$INSTDIR\STAFF-NOTICE.txt"
   Delete "$INSTDIR\version.txt"
-  Delete "$INSTDIR\timeclock.ico"
-  Delete "$INSTDIR\Start Timeclock.lnk"
+  Delete "$INSTDIR\agent.ico"
   Delete "$INSTDIR\ICT Asyst Agent.lnk"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
+  RMDir /r "${OLDDIR}"
   RMDir "$PROGRAMFILES64\ICTAsyst"
   SetShellVarContext all
   Delete "$SMPROGRAMS\${APPNAME}.lnk"

@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-  ICT Asyst Agent (timeclock) for staff working on their own Windows PCs.
-  Files, tasks and folders keep the 'Timeclock' name so 1.0.x PCs update in place.
+  ICT Asyst Agent for staff working on their own Windows PCs (clock in / out, breaks, app time).
+  Up to 1.1.0 its files, tasks and folders were named 'Timeclock'; 1.2.0 moves them to 'Agent'
+  and carries the sign-in and any open clock-in across.
 
 .DESCRIPTION
   A tray icon. The person signs in once with their work Microsoft account, then uses
@@ -18,7 +19,7 @@
   No keystrokes or screenshots are recorded.
 
   -Watch    the tray app, started at sign-in for each Windows account.
-  -Update   run as SYSTEM by the "Timeclock update" task: installs a newer published release.
+  -Update   run as SYSTEM by the "Agent update" task: installs a newer published release.
 
   Check-ins are queued per user and sent in batches, so nothing is lost offline.
 #>
@@ -30,13 +31,24 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppDir = $PSScriptRoot
-$Root = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
+$Root = Join-Path $env:ProgramData 'ICTAsyst\Agent'
 $IsSystem = ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq 'S-1-5-18')
-$UserDir = if ($IsSystem) { $Root } else { Join-Path $env:LOCALAPPDATA 'ICTAsyst\Timeclock' }
+$UserDir = if ($IsSystem) { $Root } else { Join-Path $env:LOCALAPPDATA 'ICTAsyst\Agent' }
 $QueueDir = Join-Path $UserDir 'queue'
-$LogFile = Join-Path $UserDir $(if ($IsSystem) { 'update.log' } else { 'timeclock.log' })
+$LogFile = Join-Path $UserDir $(if ($IsSystem) { 'update.log' } else { 'agent.log' })
 $PeriodsFile = Join-Path $UserDir 'periods.json'
 $DeviceFile = Join-Path $UserDir 'device.bin'
+# 1.2.0 renamed the folders from Timeclock to Agent: bring over this person's sign-in, queued
+# check-ins and clock-in periods (DPAPI data is tied to the Windows account, not the path).
+$OldUserDir = if ($IsSystem) { Join-Path $env:ProgramData 'ICTAsyst\Timeclock' } else { Join-Path $env:LOCALAPPDATA 'ICTAsyst\Timeclock' }
+if (-not $IsSystem -and (Test-Path $OldUserDir) -and -not (Test-Path (Join-Path $UserDir 'device.bin'))) {
+	try {
+		New-Item -ItemType Directory -Force -Path $UserDir | Out-Null
+		Get-ChildItem $OldUserDir -Force | Where-Object Name -ne 'timeclock.log' |
+			ForEach-Object { Move-Item $_.FullName (Join-Path $UserDir $_.Name) -Force }
+		Remove-Item $OldUserDir -Recurse -Force -ErrorAction SilentlyContinue
+	} catch { }
+}
 foreach ($d in @($UserDir, $QueueDir)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null } }
 
 function Get-AgentVersion {
@@ -264,7 +276,7 @@ function Send-Queue($Config, [int]$Timeout = 30) {
 Add-Type -ErrorAction SilentlyContinue -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class TimeclockIdle {
+public static class AgentIdle {
 	[StructLayout(LayoutKind.Sequential)]
 	struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
 	[DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
@@ -438,6 +450,19 @@ function Invoke-Update($Config) {
 	Remove-Item $file -Force -ErrorAction SilentlyContinue
 }
 
+function Remove-OldTimeclock {
+	# 1.1.0 and older lived in ...\ICTAsyst\Timeclock. The 1.2.0 setup leaves a small hand-over script
+	# there for a tray app that was running; tidy it away once nothing runs from it.
+	$oldApp = Join-Path (Split-Path $AppDir -Parent) 'Timeclock'
+	$oldData = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
+	if (-not (Test-Path $oldApp) -and -not (Test-Path $oldData)) { return }
+	$busy = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+		Where-Object { $_.CommandLine -like '*\Timeclock\Timeclock.ps1*' }
+	if ($busy) { return }
+	foreach ($d in $oldApp, $oldData) { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
+	Write-Log 'removed the old Timeclock folders'
+}
+
 # ---- tray app ----
 
 $script:NoticeText = @"
@@ -462,7 +487,7 @@ function New-TrayIcon([Drawing.Color]$Color) {
 	$g.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
 	$g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 	$g.Clear([Drawing.Color]::Transparent)
-	$ico = Join-Path $AppDir 'timeclock.ico'
+	$ico = Join-Path $AppDir 'agent.ico'
 	if (Test-Path $ico) {
 		$logo = New-Object Drawing.Icon($ico, $size, $size)
 		$g.DrawIcon($logo, (New-Object Drawing.Rectangle 0, 0, $size, $size))
@@ -557,7 +582,7 @@ function Restart-Agent {
 	$ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 	Start-Process -FilePath "$env:SystemRoot\System32\conhost.exe" -ArgumentList @(
 		'--headless', "`"$ps`"", '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-		'-File', "`"$(Join-Path $AppDir 'Timeclock.ps1')`"", '-Watch')
+		'-File', "`"$(Join-Path $AppDir 'Agent.ps1')`"", '-Watch')
 	[Windows.Forms.Application]::Exit()
 }
 
@@ -566,7 +591,7 @@ function Invoke-Tick {
 		$cfg = $script:Config
 		$now = Get-Date
 		if ((Get-AgentVersion) -ne $AgentVersion) { Restart-Agent; return }
-		$idleMs = [TimeclockIdle]::IdleMilliseconds()
+		$idleMs = [AgentIdle]::IdleMilliseconds()
 		$locked = Test-SessionLocked
 		if ($script:ClockedIn) {
 			$script:Current.end = $now
@@ -610,7 +635,11 @@ function Invoke-Tick {
 }
 
 function Start-Watch($Config) {
-	$script:Single = New-Object Threading.Mutex($false, 'Local\ICTAsystTimeclockWatch')
+	# 1.1.0 and older used another lock name: wait for an old copy that is handing over to close.
+	$old = New-Object Threading.Mutex($false, 'Local\ICTAsystTimeclockWatch')
+	try { if ($old.WaitOne(10000)) { $old.ReleaseMutex() } } catch [Threading.AbandonedMutexException] { } catch { }
+	$old.Dispose()
+	$script:Single = New-Object Threading.Mutex($false, 'Local\ICTAsystAgentWatch')
 	$got = $false
 	for ($i = 0; $i -lt 20 -and -not $got; $i++) {   # wait a little if an older copy is handing over
 		try { $got = $script:Single.WaitOne(500) } catch [Threading.AbandonedMutexException] { $got = $true }
@@ -709,6 +738,7 @@ function Start-Watch($Config) {
 try {
 	$config = Get-Config
 	if ($Update) {
+		Remove-OldTimeclock
 		Invoke-Update $config
 	} elseif ($Watch) {
 		Start-Watch $config

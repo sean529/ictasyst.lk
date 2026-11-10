@@ -1,16 +1,16 @@
-# Removes the ICT Asyst LK timeclock tasks and settings. Run as administrator (the setup's
+# Removes the ICT Asyst Agent tasks and settings. Run as administrator (the setup's
 # uninstaller runs it). ActivityWatch is left installed; remove it from Settings > Apps if wanted.
 $ErrorActionPreference = 'Continue'
-$Root = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
+$Root = Join-Path $env:ProgramData 'ICTAsyst\Agent'
 
 Get-ScheduledTask -TaskPath '\ICT Asyst\' -ErrorAction SilentlyContinue |
-	Where-Object TaskName -like 'Timeclock*' | ForEach-Object {
+	Where-Object { $_.TaskName -like 'Agent*' -or $_.TaskName -like 'Timeclock*' } | ForEach-Object {
 		Stop-ScheduledTask -InputObject $_ -ErrorAction SilentlyContinue
 		Unregister-ScheduledTask -InputObject $_ -Confirm:$false
 	}
 # Stop the tray app in every session (anything still queued is sent at the next start if reinstalled).
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-	Where-Object { $_.CommandLine -like '*Timeclock.ps1*-Watch*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+	Where-Object { $_.CommandLine -like '*Agent.ps1*-Watch*' -or $_.CommandLine -like '*Timeclock.ps1*-Watch*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 
 foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist',
 	'HKLM:\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist') {
@@ -20,4 +20,5 @@ foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelis
 	}
 }
 Remove-Item $Root -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host 'Timeclock removed.'
+Remove-Item (Join-Path $env:ProgramData 'ICTAsyst\Timeclock') -Recurse -Force -ErrorAction SilentlyContinue
+Write-Host 'ICT Asyst Agent removed.'
