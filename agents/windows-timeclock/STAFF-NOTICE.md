@@ -4,8 +4,8 @@ From **[date]**, ICT Asyst (Pvt) Ltd asks you to install a small timeclock progr
 computer you use for work. It is your own device, so please read this and sign below before it is
 installed.
 
-**How it works:** a dot in the system tray. Click it and choose **Clock in** when you start work and
-**Clock out** when you stop. **Nothing is recorded while you are clocked out.** If you are away for
+**How it works:** a dot in the system tray. Sign in once with your work Microsoft account, then
+choose **Clock in** when you start work and **Clock out** when you stop. **Nothing is recorded while you are clocked out.** If you are away for
 60 minutes, it clocks you out at the time you left.
 
 **What is recorded while you are clocked in:**
@@ -37,7 +37,10 @@ Program and website totals for 12 months, then deleted.
 **Your rights:** under the Personal Data Protection Act, No. 9 of 2022, you can ask to see your
 records, ask for mistakes to be corrected, and raise concerns with [HR contact]. If a record is
 wrong (for example you forgot to clock out), tell HR and it will be corrected. When you leave the
-company, you can uninstall it (Uninstall-Timeclock.ps1, or ask IT).
+company, you can uninstall it from Settings > Apps (ICT Asyst Timeclock).
+
+**Updates:** the company may install new versions of the program automatically. A new version will
+not record anything beyond this notice without a new notice to you first.
 
 Questions: [HR contact name, e-mail].
 

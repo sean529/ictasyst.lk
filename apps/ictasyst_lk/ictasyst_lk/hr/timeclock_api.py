@@ -5,6 +5,7 @@ import datetime as dt
 import frappe
 from frappe.utils import get_system_timezone, now_datetime
 
+from ictasyst_lk.hr.timeclock_auth import device_employee
 from ictasyst_lk.hr.timeclock import (
 	AGENT_ROLE,
 	MAX_BATCH,
@@ -47,24 +48,36 @@ def _last_type_before(employee: str, when: dt.datetime) -> str | None:
 	return row[0]["log_type"] if row else None
 
 
-@frappe.whitelist(methods=["POST"])
+def _caller():
+	"""Employee fixed by the PC's device sign-in, or None for the older shared API key (role checked)."""
+	employee = device_employee()
+	if not employee:
+		frappe.only_for(AGENT_ROLE)
+	return employee
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 def log_events(events=None):
 	"""Store a batch of agent events. Returns how many were stored and which were skipped and why.
 
 	The agent drops every event in the reply (stored or skipped); it only keeps a batch
 	for retry when the request itself fails.
 	"""
-	frappe.only_for(AGENT_ROLE)
+	fixed = _caller()
 	if isinstance(events, str):
 		events = frappe.parse_json(events)
 	if not isinstance(events, list):
 		frappe.throw("events must be a list")
 	events = [e if isinstance(e, dict) else {} for e in events[:MAX_BATCH]]
 
-	emails = {str(e.get("email") or "").strip().lower() for e in events} - {""}
-	by_email = _employees_by_email(emails) if emails else {}
-	for e in events:
-		e["employee"] = by_email.get(str(e.get("email") or "").strip().lower())
+	if fixed:
+		for e in events:
+			e["employee"] = fixed
+	else:
+		emails = {str(e.get("email") or "").strip().lower() for e in events} - {""}
+		by_email = _employees_by_email(emails) if emails else {}
+		for e in events:
+			e["employee"] = by_email.get(str(e.get("email") or "").strip().lower())
 
 	tz = get_system_timezone()
 	now = now_datetime()
@@ -103,14 +116,14 @@ def log_events(events=None):
 
 
 
-@frappe.whitelist(methods=["POST"])
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 def log_usage(days=None):
 	"""Store daily app and website totals. Each day sent replaces that day's record for the PC.
 
 	days: [{"email", "device", "date": "YYYY-MM-DD", "active_seconds",
 	        "apps": [{"name", "seconds"}], "sites": [{"name", "seconds"}]}]
 	"""
-	frappe.only_for(AGENT_ROLE)
+	fixed = _caller()
 	if isinstance(days, str):
 		days = frappe.parse_json(days)
 	if not isinstance(days, list):
@@ -118,11 +131,11 @@ def log_usage(days=None):
 	days = [d for d in days[:14] if isinstance(d, dict)]
 
 	emails = {str(d.get("email") or "").strip().lower() for d in days} - {""}
-	by_email = _employees_by_email(emails) if emails else {}
+	by_email = _employees_by_email(emails) if emails and not fixed else {}
 	today = now_datetime().date()
 	stored, skipped = 0, []
 	for i, d in enumerate(days):
-		employee = by_email.get(str(d.get("email") or "").strip().lower())
+		employee = fixed or by_email.get(str(d.get("email") or "").strip().lower())
 		day = usage_date(d.get("date"), today)
 		if not employee or not day:
 			skipped.append({"index": i, "reason": "no employee for e-mail" if not employee else "bad date"})
@@ -183,3 +196,29 @@ def attendance_lunch(doc, method=None):
 		shift.working_hours_threshold_for_absent or 0,
 		doc.status,
 	)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def latest_release(current=None):
+	"""Newest published agent release: {version, url, sha256, notes}, or {} if there is none."""
+	from packaging.version import InvalidVersion, Version
+
+	best = None
+	for r in frappe.get_all(
+		"LK Timeclock Release", filters={"published": 1}, fields=["version", "installer", "sha256", "notes"]
+	):
+		try:
+			v = Version(r.version)
+		except InvalidVersion:
+			continue
+		if r.sha256 and (best is None or v > best[0]):
+			best = (v, r)
+	if not best:
+		return {}
+	r = best[1]
+	return {
+		"version": r.version,
+		"url": frappe.utils.get_url(r.installer),
+		"sha256": r.sha256,
+		"notes": r.notes or "",
+	}

@@ -3,7 +3,8 @@
   ICT Asyst LK timeclock agent for staff working on their own Windows PCs.
 
 .DESCRIPTION
-  A tray icon with Clock in / Clock out. Nothing is tracked while clocked out.
+  A tray icon. The person signs in once with their work Microsoft account, then uses
+  Clock in / Clock out. Nothing is tracked while clocked out or signed out.
 
   While clocked in it sends these times to Frappe HR as Employee Checkins:
     clock in / clock out, lock / unlock, idle (no mouse or keyboard for IdleMinutes,
@@ -15,31 +16,38 @@
   website domain (e.g. docs.google.com). Window titles and full web addresses stay on the PC.
   No keystrokes or screenshots are recorded.
 
-  -Watch          the tray app, started for the PC owner's account at sign-in.
-  -Event logoff   sent by the SYSTEM task when Windows logs a sign-out (Winlogon 7002).
-  -Flush          sends anything still queued.
+  -Watch    the tray app, started at sign-in for each Windows account.
+  -Update   run as SYSTEM by the "Timeclock update" task: installs a newer published release.
 
-  Events are queued as files and sent in batches, so nothing is lost when the PC is
-  offline; the original times are kept.
+  Check-ins are queued per user and sent in batches, so nothing is lost offline.
 #>
 [CmdletBinding()]
 param(
 	[switch]$Watch,
-	[ValidateSet('clockin', 'clockout', 'logoff', 'lock', 'unlock', 'idle', 'active', 'shutdown')]
-	[string]$Event,
-	[string]$UserSid,
-	[switch]$Flush
+	[switch]$Update
 )
 
 $ErrorActionPreference = 'Stop'
+$AppDir = $PSScriptRoot
 $Root = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
-$QueueDir = Join-Path $Root 'queue'
-$UsersDir = Join-Path $Root 'users'
-$LogFile = Join-Path $Root 'timeclock.log'
+$IsSystem = ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq 'S-1-5-18')
+$UserDir = if ($IsSystem) { $Root } else { Join-Path $env:LOCALAPPDATA 'ICTAsyst\Timeclock' }
+$QueueDir = Join-Path $UserDir 'queue'
+$LogFile = Join-Path $UserDir $(if ($IsSystem) { 'update.log' } else { 'timeclock.log' })
+$PeriodsFile = Join-Path $UserDir 'periods.json'
+$DeviceFile = Join-Path $UserDir 'device.bin'
+foreach ($d in @($UserDir, $QueueDir)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null } }
+
+function Get-AgentVersion {
+	$f = Join-Path $AppDir 'version.txt'
+	if (Test-Path $f) { return (Get-Content $f -Raw).Trim() }
+	return '0.0.0'
+}
+$AgentVersion = Get-AgentVersion
 
 function Write-Log([string]$Message) {
 	try {
-		$line = '{0:u} [{1}] {2}' -f (Get-Date).ToUniversalTime(), $env:USERNAME, $Message
+		$line = '{0:u} [{1} {2}] {3}' -f (Get-Date).ToUniversalTime(), $env:USERNAME, $AgentVersion, $Message
 		Add-Content -Path $LogFile -Value $line -ErrorAction SilentlyContinue
 		$item = Get-Item $LogFile -ErrorAction SilentlyContinue
 		if ($item -and $item.Length -gt 1MB) { Move-Item $LogFile "$LogFile.old" -Force -ErrorAction SilentlyContinue }
@@ -48,102 +56,207 @@ function Write-Log([string]$Message) {
 
 function Get-Config {
 	$config = Get-Content (Join-Path $Root 'config.json') -Raw | ConvertFrom-Json
-	$defaults = @{ IdleMinutes = 5; AutoClockOutMinutes = 60; TrackUsage = $false; Mode = 'manual'; Email = ''; WindowsUser = '' }
+	$defaults = @{ IdleMinutes = 5; AutoClockOutMinutes = 60; TrackUsage = $false; Mode = 'manual'; SignerThumbprint = '' }
 	foreach ($k in $defaults.Keys) {
 		if ($null -eq $config.$k -or $config.$k -eq '') { $config | Add-Member $k $defaults[$k] -Force }
 	}
 	return $config
 }
 
-function Get-MySid { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-function Test-IsOwner($Config) {
-	# On a personal PC only the staff member's own Windows account is tracked.
-	if (-not $Config.WindowsUser) { return $true }
-	$me = "$env:USERDOMAIN\$env:USERNAME"
-	return ($Config.WindowsUser -ieq $me) -or ($Config.WindowsUser -ieq $env:USERNAME) -or
-		($Config.WindowsUser.Split('\')[-1] -ieq $env:USERNAME)
+function Get-ApiUrl($Config, [string]$Method) {
+	return $Config.Server.TrimEnd('/') + '/api/method/' + $Method
 }
 
-function Resolve-MyEmail($Config) {
-	# 1. explicit map in config ("DOMAIN\user" or "user" -> e-mail), for shared PCs
-	$account = "$env:USERDOMAIN\$env:USERNAME"
-	if ($Config.UserMap) {
-		foreach ($key in @($account, $env:USERNAME)) {
-			$hit = $Config.UserMap.PSObject.Properties[$key]
-			if ($hit) { return $hit.Value.ToLower() }
-		}
-	}
-	# 2. the e-mail given at install, for the PC owner's account
-	if ($Config.Email -and (Test-IsOwner $Config)) { return $Config.Email.ToLower() }
-	# 3. Entra ID / domain sign-in name (company PCs)
+# ---- Microsoft sign-in and the PC's device key ----
+
+Add-Type -AssemblyName System.Security
+
+function Get-Device {
+	if (-not (Test-Path $DeviceFile)) { return $null }
 	try {
-		$upn = (& whoami.exe /upn 2>$null | Out-String).Trim()
-		if ($upn -match '^[^@\s]+@[^@\s]+$') { return $upn.ToLower() }
-	} catch { }
-	# 4. username@EmailDomain
-	if ($Config.EmailDomain) { return ("{0}@{1}" -f $env:USERNAME, $Config.EmailDomain).ToLower() }
+		$bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($DeviceFile), $null, 'CurrentUser')
+		return [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+	} catch { return $null }
+}
+
+function Save-Device($Device) {
+	$json = $Device | ConvertTo-Json -Compress
+	$bytes = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($json), $null, 'CurrentUser')
+	[IO.File]::WriteAllBytes($DeviceFile, $bytes)
+}
+
+function Get-AuthHeaders {
+	$d = $script:Device
+	if (-not $d) { return $null }
+	return @{ 'X-LK-Device' = "$($d.device):$($d.secret)"; 'X-LK-Agent-Version' = $AgentVersion }
+}
+
+function ConvertTo-Base64Url([byte[]]$Bytes) {
+	return [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+
+function Get-RandomBytes([int]$Count) {
+	$b = New-Object byte[] $Count
+	[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+	return , $b
+}
+
+function Get-QueryValue([string]$Query, [string]$Name) {
+	foreach ($pair in $Query.TrimStart('?').Split('&')) {
+		$k, $v = $pair.Split('=', 2)
+		if ($k -eq $Name) { return [Uri]::UnescapeDataString(($v -replace '\+', ' ')) }
+	}
 	return $null
 }
 
-function Add-QueuedEvent([string]$Name, [string]$Email, [datetime]$When) {
-	if (-not $Email) { Write-Log "no e-mail for $env:USERNAME, '$Name' not recorded"; return }
+function Get-ServerMessage($ErrorRecord) {
+	# Frappe puts the readable reason in _server_messages (a JSON list of JSON strings).
+	$detail = $ErrorRecord.ErrorDetails.Message
+	try {
+		$outer = $detail | ConvertFrom-Json
+		$msgs = @($outer._server_messages | ConvertFrom-Json) | ForEach-Object { ($_ | ConvertFrom-Json).message }
+		if ($msgs) { return ($msgs -join ' ') }
+		if ($outer.exception) { return $outer.exception }
+	} catch { }
+	return $detail
+}
+
+function Invoke-MicrosoftSignIn($Config) {
+	# Authorization code with PKCE. The browser comes back to a one-off listener on this PC.
+	$verifier = ConvertTo-Base64Url (Get-RandomBytes 48)
+	$sha = [Security.Cryptography.SHA256]::Create()
+	$challenge = ConvertTo-Base64Url ($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier)))
+	$state = ConvertTo-Base64Url (Get-RandomBytes 16)
+
+	$listeners = @()
+	$l4 = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+	$l4.Start()
+	$listeners += $l4
+	$port = ([Net.IPEndPoint]$l4.LocalEndpoint).Port
+	try { $l6 = New-Object Net.Sockets.TcpListener([Net.IPAddress]::IPv6Loopback, $port); $l6.Start(); $listeners += $l6 } catch { }
+	$redirect = "http://localhost:$port"
+
+	$auth = "https://login.microsoftonline.com/$($Config.TenantId)/oauth2/v2.0/authorize?" + (@(
+			"client_id=$($Config.ClientId)", 'response_type=code', "redirect_uri=$([Uri]::EscapeDataString($redirect))",
+			'response_mode=query', 'scope=openid%20profile%20email', "code_challenge=$challenge",
+			'code_challenge_method=S256', "state=$state", 'prompt=select_account'
+		) -join '&')
+	Start-Process $auth
+
+	$code = $null; $err = $null
+	$deadline = (Get-Date).AddMinutes(5)
+	try {
+		while (-not $code -and -not $err -and (Get-Date) -lt $deadline) {
+			$ready = $listeners | Where-Object { $_.Pending() } | Select-Object -First 1
+			if (-not $ready) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 200; continue }
+			$client = $ready.AcceptTcpClient()
+			try {
+				$stream = $client.GetStream()
+				$stream.ReadTimeout = 5000
+				$reader = New-Object IO.StreamReader($stream)
+				$first = $reader.ReadLine()
+				if ($first -notmatch '^GET (\S+) HTTP') { continue }
+				$path = $Matches[1]
+				$query = if ($path.Contains('?')) { $path.Substring($path.IndexOf('?')) } else { '' }
+				if (-not $query) { continue }   # e.g. favicon
+				if ((Get-QueryValue $query 'state') -ne $state) { $err = 'Sign-in did not match. Try again.' }
+				elseif (Get-QueryValue $query 'error') { $err = Get-QueryValue $query 'error_description' }
+				else { $code = Get-QueryValue $query 'code' }
+				$msg = if ($code) { 'Signed in. You can close this tab and go back to the timeclock.' } else { "Sign-in failed: $err" }
+				$html = "<html><body style='font-family:Segoe UI,sans-serif;padding:40px'><h2>ICT Asyst timeclock</h2><p>$([Security.SecurityElement]::Escape($msg))</p></body></html>"
+				$body = [Text.Encoding]::UTF8.GetBytes($html)
+				$head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+				$stream.Write($head, 0, $head.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
+			} finally { $client.Close() }
+		}
+	} finally { $listeners | ForEach-Object { try { $_.Stop() } catch { } } }
+	if ($err) { throw $err }
+	if (-not $code) { throw 'Sign-in timed out. Try again.' }
+
+	$token = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$($Config.TenantId)/oauth2/v2.0/token" `
+		-ContentType 'application/x-www-form-urlencoded' -UseBasicParsing -Body @{
+		client_id = $Config.ClientId; grant_type = 'authorization_code'; code = $code
+		redirect_uri = $redirect; code_verifier = $verifier; scope = 'openid profile email'
+	}
+	if (-not $token.id_token) { throw 'Microsoft did not return a sign-in token.' }
+
+	try {
+		$reply = Invoke-RestMethod -Method Post -Uri (Get-ApiUrl $Config 'ictasyst_lk.hr.timeclock_auth.register_device') `
+			-UseBasicParsing -TimeoutSec 60 -Body @{
+			id_token = $token.id_token; device_name = $env:COMPUTERNAME; windows_user = "$env:USERDOMAIN\$env:USERNAME"
+		}
+	} catch {
+		throw "The HR system refused the sign-in. $(Get-ServerMessage $_)"
+	}
+	$d = $reply.message
+	$device = [pscustomobject]@{ device = $d.device; secret = $d.secret; email = $d.email; name = $d.employee_name }
+	Save-Device $device
+	Write-Log "signed in as $($d.email) (device $($d.device))"
+	return $device
+}
+
+function Invoke-SignedOut([string]$Why) {
+	# The server refused the device key (disabled by HR, or removed).
+	Write-Log "signed out: $Why"
+	Remove-Item $DeviceFile -Force -ErrorAction SilentlyContinue
+	if ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null }
+	$script:Device = $null
+	if ($script:Tray) {
+		Update-Tray
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'You are signed out of the timeclock. Sign in again from the tray icon.', 'Warning')
+	}
+}
+
+function Test-AuthError($ErrorRecord) {
+	$r = $ErrorRecord.Exception.Response
+	return ($r -and ([int]$r.StatusCode -eq 401 -or [int]$r.StatusCode -eq 403))
+}
+
+# ---- check-in queue ----
+
+function Add-QueuedEvent([string]$Name, [datetime]$When) {
 	$body = [ordered]@{
 		event  = $Name
-		email  = $Email
 		time   = $When.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 		device = $env:COMPUTERNAME
 	} | ConvertTo-Json -Compress
 	$file = Join-Path $QueueDir ('{0:D19}-{1}.json' -f $When.ToUniversalTime().Ticks, [guid]::NewGuid().ToString('N'))
 	[IO.File]::WriteAllText($file, $body)
-	Write-Log "queued $Name for $Email"
+	Write-Log "queued $Name"
 }
 
-function Send-Queue($Config) {
-	# One sender at a time per PC. If the lock can't be opened (made by another account),
-	# send anyway: the server ignores check-ins it already has.
-	$mutex = $null
-	try { $mutex = New-Object Threading.Mutex($false, 'Global\ICTAsystTimeclockFlush') } catch { }
-	try {
-		if ($mutex) {
-			try { if (-not $mutex.WaitOne(0)) { $mutex.Dispose(); $mutex = $null; return } }
-			catch [Threading.AbandonedMutexException] { }
+function Send-Queue($Config, [int]$Timeout = 30) {
+	$headers = Get-AuthHeaders
+	if (-not $headers) { return }
+	$uri = Get-ApiUrl $Config 'ictasyst_lk.hr.timeclock_api.log_events'
+	while ($true) {
+		$files = @(Get-ChildItem $QueueDir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 200)
+		if ($files.Count -eq 0) { return }
+		$events = @(); $sent = @()
+		foreach ($f in $files) {
+			try { $events += (Get-Content $f.FullName -Raw | ConvertFrom-Json); $sent += $f }
+			catch { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
 		}
-		[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-		$uri = $Config.Server.TrimEnd('/') + '/api/method/ictasyst_lk.hr.timeclock_api.log_events'
-		$headers = @{ Authorization = "token $($Config.ApiKey):$($Config.ApiSecret)" }
-		while ($true) {
-			$files = @(Get-ChildItem $QueueDir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 200)
-			if ($files.Count -eq 0) { return }
-			$events = @()
-			$sent = @()
-			foreach ($f in $files) {
-				try { $events += (Get-Content $f.FullName -Raw | ConvertFrom-Json); $sent += $f }
-				catch { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }  # unreadable
-			}
-			if ($events.Count -eq 0) { continue }
-			$json = @{ events = $events } | ConvertTo-Json -Depth 4 -Compress
-			try {
-				$reply = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'application/json' `
-					-Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 30 -UseBasicParsing
-			} catch {
-				Write-Log "send failed, will retry: $($_.Exception.Message)"
-				return
-			}
-			$result = $reply.message
-			foreach ($s in @($result.skipped)) {
-				if ($s -and $s.reason -notmatch '^repeat of|^already stored') {
-					Write-Log ("skipped by server: {0} ({1})" -f ($events[$s.index] | ConvertTo-Json -Compress), $s.reason)
-				}
-			}
-			Write-Log ("sent {0}, stored {1}" -f $events.Count, $result.stored)
-			$sent | ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
+		if ($events.Count -eq 0) { continue }
+		$json = @{ events = $events } | ConvertTo-Json -Depth 4 -Compress
+		try {
+			$reply = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'application/json' `
+				-Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec $Timeout -UseBasicParsing
+		} catch {
+			if (Test-AuthError $_) { Invoke-SignedOut "device key refused: $(Get-ServerMessage $_)"; return }
+			Write-Log "send failed, will retry: $($_.Exception.Message)"
+			return
 		}
-	} finally {
-		if ($mutex) {
-			try { $mutex.ReleaseMutex() } catch { }
-			$mutex.Dispose()
+		$result = $reply.message
+		foreach ($s in @($result.skipped)) {
+			if ($s -and $s.reason -notmatch '^repeat of|^already stored') {
+				Write-Log ("skipped by server: {0} ({1})" -f ($events[$s.index] | ConvertTo-Json -Compress), $s.reason)
+			}
 		}
+		Write-Log ("sent {0}, stored {1}" -f $events.Count, $result.stored)
+		$sent | ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
 	}
 }
 
@@ -164,7 +277,32 @@ public static class TimeclockIdle {
 }
 '@
 
-# ---- App and website totals from ActivityWatch (runs in the user's session) ----
+function Test-SessionLocked {
+	# The lock / sign-in screen (LogonUI) runs in the user's own session while it is locked.
+	$session = (Get-Process -Id $PID).SessionId
+	return [bool](Get-Process -Name LogonUI -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
+}
+
+# ---- clocked-in periods (so app and website time is only counted inside them) ----
+
+function Get-Periods {
+	if (-not (Test-Path $PeriodsFile)) { return @() }
+	try {
+		$data = Get-Content $PeriodsFile -Raw | ConvertFrom-Json
+		return @(foreach ($x in @($data)) {
+			[pscustomobject]@{ start = [datetime]::Parse("$($x.start)"); end = [datetime]::Parse("$($x.end)"); open = [bool]$x.open }
+		})
+	} catch { return @() }
+}
+
+function Save-Periods($Periods) {
+	$keep = @($Periods | Where-Object { $_.end -gt (Get-Date).AddDays(-7) } | ForEach-Object {
+		@{ start = $_.start.ToString('o'); end = $_.end.ToString('o'); open = [bool]$_.open }
+	})
+	ConvertTo-Json -InputObject $keep -Compress | Set-Content -Path $PeriodsFile -Encoding UTF8
+}
+
+# ---- app and website totals from ActivityWatch ----
 
 $AwUrl = 'http://localhost:5600/api/0'
 $Browsers = @('chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'opera.exe', 'vivaldi.exe',
@@ -173,35 +311,13 @@ $Browsers = @('chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'opera.exe
 function Start-ActivityWatch {
 	$session = (Get-Process -Id $PID).SessionId
 	if (Get-Process -Name aw-qt -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }) { return }
-	$candidates = @(
+	$exe = @(
 		"$env:ProgramFiles\ActivityWatch\aw-qt.exe",
 		"${env:ProgramFiles(x86)}\ActivityWatch\aw-qt.exe",
 		"$env:LOCALAPPDATA\Programs\ActivityWatch\aw-qt.exe"
-	)
-	$exe = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-	if ($exe) { Start-Process -FilePath $exe; Write-Log "started ActivityWatch" }
-	else { Write-Log "ActivityWatch not installed" }
-}
-
-# Clocked-in periods, kept per user so app and website time is only counted inside them.
-$PeriodsFile = Join-Path $env:LOCALAPPDATA 'ICTAsyst\Timeclock\periods.json'
-
-function Get-Periods {
-	if (-not (Test-Path $PeriodsFile)) { return @() }
-	try {
-		$data = Get-Content $PeriodsFile -Raw | ConvertFrom-Json
-		return @(foreach ($x in @($data)) {
-			[pscustomobject]@{ start = [datetime]::Parse("$($x.start)"); end = [datetime]::Parse("$($x.end)") }
-		})
-	} catch { return @() }
-}
-
-function Save-Periods($Periods) {
-	New-Item -ItemType Directory -Force -Path (Split-Path $PeriodsFile) | Out-Null
-	$keep = @($Periods | Where-Object { $_.end -gt (Get-Date).AddDays(-7) } | ForEach-Object {
-		@{ start = $_.start.ToString('o'); end = $_.end.ToString('o') }
-	})
-	ConvertTo-Json -InputObject $keep -Compress | Set-Content -Path $PeriodsFile -Encoding UTF8
+	) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+	if ($exe) { Start-Process -FilePath $exe; Write-Log 'started ActivityWatch' }
+	else { Write-Log 'ActivityWatch not installed' }
 }
 
 function Get-UsageQuery($Buckets) {
@@ -248,18 +364,20 @@ function Get-DayUsage([datetime]$Day, $Query, $Periods) {
 	foreach ($r in $results) {
 		$active += [double]$r.active
 		foreach ($e in @($r.apps)) { if ($e.data.app) { $apps[$e.data.app] = [double]$apps[$e.data.app] + [double]$e.duration } }
-		foreach ($e in @($r.sites)) { $d = $e.data.'$domain'; if ($d) { $sites[$d] = [double]$sites[$d] + [double]$e.duration } }
+		foreach ($e in @($r.sites)) { $dom = $e.data.'$domain'; if ($dom) { $sites[$dom] = [double]$sites[$dom] + [double]$e.duration } }
 	}
 	return [ordered]@{
 		date           = $dayStart.ToString('yyyy-MM-dd')
+		device         = $env:COMPUTERNAME
 		active_seconds = $active
 		apps           = @($apps.Keys | ForEach-Object { @{ name = $_; seconds = $apps[$_] } })
 		sites          = @($sites.Keys | ForEach-Object { @{ name = $_; seconds = $sites[$_] } })
 	}
 }
 
-function Send-Usage($Config, [string]$Email) {
-	if (-not $Config.TrackUsage -or -not $Email) { return }
+function Send-Usage($Config) {
+	$headers = Get-AuthHeaders
+	if (-not $Config.TrackUsage -or -not $headers) { return }
 	try {
 		$buckets = @((Invoke-RestMethod -Uri "$AwUrl/buckets/" -TimeoutSec 10 -UseBasicParsing).PSObject.Properties.Name)
 	} catch {
@@ -274,40 +392,64 @@ function Send-Usage($Config, [string]$Email) {
 	foreach ($back in 2, 1, 0) {   # re-send the last three days so an offline day catches up
 		try {
 			$day = Get-DayUsage (Get-Date).AddDays(-$back) $query $periods
-			if ($day) { $day.email = $Email; $day.device = $env:COMPUTERNAME; $days += $day }
+			if ($day) { $days += $day }
 		} catch { Write-Log "ActivityWatch query failed: $($_.Exception.Message)" }
 	}
 	if ($days.Count -eq 0) { return }
-	[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-	$uri = $Config.Server.TrimEnd('/') + '/api/method/ictasyst_lk.hr.timeclock_api.log_usage'
-	$headers = @{ Authorization = "token $($Config.ApiKey):$($Config.ApiSecret)" }
 	$json = @{ days = $days } | ConvertTo-Json -Depth 6 -Compress
 	try {
-		$reply = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'application/json' `
-			-Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60 -UseBasicParsing
+		$reply = Invoke-RestMethod -Method Post -Uri (Get-ApiUrl $Config 'ictasyst_lk.hr.timeclock_api.log_usage') -Headers $headers `
+			-ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60 -UseBasicParsing
 		Write-Log ("usage sent for {0} day(s), stored {1}" -f $days.Count, $reply.message.stored)
 	} catch {
+		if (Test-AuthError $_) { Invoke-SignedOut "device key refused: $(Get-ServerMessage $_)"; return }
 		Write-Log "usage send failed, will retry: $($_.Exception.Message)"
 	}
 }
 
-function Test-SessionLocked {
-	# The lock / sign-in screen (LogonUI) runs in the user's own session while it is locked.
-	$session = (Get-Process -Id $PID).SessionId
-	return [bool](Get-Process -Name LogonUI -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
+# ---- self-update (SYSTEM) ----
+
+function Invoke-Update($Config) {
+	$uri = (Get-ApiUrl $Config 'ictasyst_lk.hr.timeclock_api.latest_release') + "?current=$AgentVersion"
+	$release = (Invoke-RestMethod -Uri $uri -TimeoutSec 30 -UseBasicParsing).message
+	if (-not $release -or -not $release.version) { return }
+	if ([version]$release.version -le [version]$AgentVersion) { return }
+
+	# Only download from our own server.
+	if (([Uri]$release.url).Host -ne ([Uri]$Config.Server).Host) { throw "release URL is not on $($Config.Server)" }
+	$dir = Join-Path $Root 'update'
+	New-Item -ItemType Directory -Force -Path $dir | Out-Null
+	& icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+	$file = Join-Path $dir "ICTAsyst-Timeclock-Setup-$($release.version).exe"
+	Write-Log "downloading $($release.version)"
+	Invoke-WebRequest -Uri $release.url -OutFile $file -UseBasicParsing -TimeoutSec 600
+	$hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+	if ($hash -ne ([string]$release.sha256).ToLower()) { Remove-Item $file -Force; throw 'download does not match its SHA-256; not installed' }
+	if ($Config.SignerThumbprint) {
+		$sig = Get-AuthenticodeSignature $file
+		if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $Config.SignerThumbprint) {
+			Remove-Item $file -Force; throw "installer is not signed by $($Config.SignerThumbprint); not installed"
+		}
+	}
+	Write-Log "installing $($release.version)"
+	$p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
+	Write-Log "installer exit code $($p.ExitCode)"
+	Remove-Item $file -Force -ErrorAction SilentlyContinue
 }
 
-# ---- Tray app ----
+# ---- tray app ----
 
 $script:NoticeText = @"
 While you are clocked in, this records:
  - clock in / clock out, lock / unlock
- - breaks: $('{0}')+ minutes without mouse or keyboard use
+ - breaks: {0}+ minutes without mouse or keyboard use
  - minutes per program and per website (site name only), from ActivityWatch
 
 Nothing is recorded while you are clocked out.
 Not recorded: what you type, your screen, window titles, full web addresses, files.
 ActivityWatch keeps its detail on this PC only; open it from this menu to see it.
+
+Agent version {1}
 "@
 
 function New-DotIcon([Drawing.Color]$Color) {
@@ -327,8 +469,15 @@ function Update-Tray {
 		$a = if ($p.start -gt $today) { $p.start } else { $today }
 		if ($p.end -gt $a) { $mins += ($p.end - $a).TotalMinutes }
 	}
-	$total = '{0}h {1:00}m clocked in today' -f [int][Math]::Floor($mins / 60), [int]($mins % 60)
-	if ($script:ClockedIn) {
+	$signedIn = [bool]$script:Device
+	$script:ItemSignIn.Visible = -not $signedIn
+	$script:ItemSignOut.Visible = $signedIn
+	$script:ItemClock.Enabled = $signedIn
+	if (-not $signedIn) {
+		$script:Tray.Icon = $script:IconOut
+		$script:ItemClock.Text = 'Clock in'
+		$script:ItemStatus.Text = 'Not signed in: nothing is being recorded'
+	} elseif ($script:ClockedIn) {
 		$script:Tray.Icon = $script:IconIn
 		$script:ItemClock.Text = 'Clock out'
 		$away = if ($script:State -ne 'active') { ' (on a break)' } else { '' }
@@ -338,20 +487,21 @@ function Update-Tray {
 		$script:ItemClock.Text = 'Clock in'
 		$script:ItemStatus.Text = 'Clocked out: nothing is being recorded'
 	}
-	$script:ItemToday.Text = $total
-	$text = "ICT Asyst timeclock: " + $(if ($script:ClockedIn) { 'clocked in' } else { 'clocked out' })
+	$script:ItemWho.Text = if ($signedIn) { "Signed in as $($script:Device.name) ($($script:Device.email))" } else { 'ICT Asyst timeclock' }
+	$script:ItemToday.Text = '{0}h {1:00}m clocked in today' -f [int][Math]::Floor($mins / 60), [int]($mins % 60)
+	$text = 'ICT Asyst timeclock: ' + $(if (-not $signedIn) { 'not signed in' } elseif ($script:ClockedIn) { 'clocked in' } else { 'clocked out' })
 	$script:Tray.Text = $text.Substring(0, [Math]::Min(63, $text.Length))
 }
 
 function Invoke-ClockIn {
-	if ($script:ClockedIn) { return }
+	if ($script:ClockedIn -or -not $script:Device) { return }
 	$now = Get-Date
 	$script:ClockedIn = $true
 	$script:State = 'active'
-	$script:Current = [pscustomobject]@{ start = $now; end = $now }
+	$script:Current = [pscustomobject]@{ start = $now; end = $now; open = $true }
 	$script:Periods = @($script:Periods) + $script:Current
 	Save-Periods $script:Periods
-	Add-QueuedEvent 'clockin' $script:Email $now
+	Add-QueuedEvent 'clockin' $now
 	if ($script:Config.TrackUsage) { Start-ActivityWatch }
 	Update-Tray
 }
@@ -360,34 +510,61 @@ function Invoke-ClockOut([datetime]$When, [string]$Message) {
 	if (-not $script:ClockedIn) { return }
 	$script:ClockedIn = $false
 	$script:Current.end = $When
+	$script:Current.open = $false
 	Save-Periods $script:Periods
-	Add-QueuedEvent 'clockout' $script:Email $When
+	Add-QueuedEvent 'clockout' $When
 	$script:State = 'active'
-	Update-Tray
+	if ($script:Tray) { Update-Tray }
 	if ($Message) { $script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', $Message, 'Info') }
+}
+
+function Invoke-SignInClick {
+	try {
+		$script:Device = Invoke-MicrosoftSignIn $script:Config
+		Update-Tray
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', "Signed in as $($script:Device.name). Choose Clock in when you start work.", 'Info')
+	} catch {
+		Write-Log "sign-in failed: $($_.Exception.Message)"
+		[void][Windows.Forms.MessageBox]::Show("Sign-in did not work.`n`n$($_.Exception.Message)", 'ICT Asyst timeclock')
+	}
+}
+
+function Restart-Agent {
+	# A newer version was installed: hand over to it, staying clocked in (the open period carries over).
+	Write-Log "restarting for version $(Get-AgentVersion)"
+	if ($script:Current -and $script:ClockedIn) { $script:Current.end = Get-Date; Save-Periods $script:Periods }
+	$script:Timer.Stop()
+	$script:Tray.Visible = $false
+	$script:Single.ReleaseMutex()
+	$ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+	Start-Process -FilePath "$env:SystemRoot\System32\conhost.exe" -ArgumentList @(
+		'--headless', "`"$ps`"", '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+		'-File', "`"$(Join-Path $AppDir 'Timeclock.ps1')`"", '-Watch')
+	[Windows.Forms.Application]::Exit()
 }
 
 function Invoke-Tick {
 	try {
 		$cfg = $script:Config
 		$now = Get-Date
+		if ((Get-AgentVersion) -ne $AgentVersion) { Restart-Agent; return }
 		$idleMs = [TimeclockIdle]::IdleMilliseconds()
 		$locked = Test-SessionLocked
 		if ($script:ClockedIn) {
 			$script:Current.end = $now
 			if ($locked -and $script:State -ne 'locked') {
 				$at = $now.AddMilliseconds(-[Math]::Min($idleMs, 15000))
-				if ($script:State -eq 'active') { Add-QueuedEvent 'lock' $script:Email $at; $script:AwaySince = $at }
+				if ($script:State -eq 'active') { Add-QueuedEvent 'lock' $at; $script:AwaySince = $at }
 				$script:State = 'locked'
 			} elseif (-not $locked -and $script:State -eq 'locked') {
-				Add-QueuedEvent 'unlock' $script:Email $now
+				Add-QueuedEvent 'unlock' $now
 				$script:State = 'active'
 			} elseif ($script:State -eq 'active' -and $idleMs -ge ([int]$cfg.IdleMinutes * 60000)) {
 				$script:AwaySince = $now.AddMilliseconds(-$idleMs)
-				Add-QueuedEvent 'idle' $script:Email $script:AwaySince
+				Add-QueuedEvent 'idle' $script:AwaySince
 				$script:State = 'idle'
 			} elseif ($script:State -eq 'idle' -and $idleMs -lt 60000) {
-				Add-QueuedEvent 'active' $script:Email $now.AddMilliseconds(-$idleMs)
+				Add-QueuedEvent 'active' $now.AddMilliseconds(-$idleMs)
 				$script:State = 'active'
 			}
 			if ($script:State -ne 'active' -and [int]$cfg.AutoClockOutMinutes -gt 0 -and
@@ -395,7 +572,7 @@ function Invoke-Tick {
 				Invoke-ClockOut $script:AwaySince ('You were clocked out at {0:HH:mm} after {1} minutes away. Clock in again when you start work.' -f $script:AwaySince, $cfg.AutoClockOutMinutes)
 			}
 			if (($now - $script:LastSave).TotalMinutes -ge 1) { Save-Periods $script:Periods; $script:LastSave = $now }
-		} elseif ($cfg.Mode -eq 'auto' -and -not $locked -and $idleMs -lt 60000) {
+		} elseif ($cfg.Mode -eq 'auto' -and $script:Device -and -not $locked -and $idleMs -lt 60000) {
 			Invoke-ClockIn
 		}
 		Update-Tray
@@ -406,7 +583,7 @@ function Invoke-Tick {
 		}
 		if (($now - $script:LastUsage).TotalMinutes -ge 30) {
 			$script:LastUsage = $now
-			Send-Usage $cfg $script:Email
+			Send-Usage $cfg
 		}
 	} catch {
 		Write-Log "tick error: $($_.Exception.Message)"
@@ -414,29 +591,42 @@ function Invoke-Tick {
 }
 
 function Start-Watch($Config) {
-	if (-not (Test-IsOwner $Config)) { return }   # someone else's account on this PC
-	$single = New-Object Threading.Mutex($false, "Local\ICTAsystTimeclockWatch")
-	if (-not $single.WaitOne(0)) { return }       # already running in this session
+	$script:Single = New-Object Threading.Mutex($false, 'Local\ICTAsystTimeclockWatch')
+	$got = $false
+	for ($i = 0; $i -lt 20 -and -not $got; $i++) {   # wait a little if an older copy is handing over
+		try { $got = $script:Single.WaitOne(500) } catch [Threading.AbandonedMutexException] { $got = $true }
+	}
+	if (-not $got) { return }
 
 	Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 	$script:Config = $Config
-	$script:Email = Resolve-MyEmail $Config
-	if (-not $script:Email) { Write-Log "no e-mail for $env:USERNAME; not starting"; return }
-	[IO.File]::WriteAllText((Join-Path $UsersDir "$(Get-MySid).txt"), $script:Email)
-
-	# A period left open by a crash or power cut ends where it was last saved.
-	$script:Periods = @(Get-Periods)
+	$script:Device = Get-Device
 	$script:ClockedIn = $false
 	$script:State = 'active'
 	$script:AwaySince = Get-Date
 	$script:LastSave = Get-Date
 	$script:LastFlush = (Get-Date).AddMinutes(-5)
-	$script:LastUsage = (Get-Date).AddMinutes(-28)   # first usage upload about 2 minutes after sign-in
+	$script:LastUsage = (Get-Date).AddMinutes(-28)   # first usage upload about 2 minutes after start
+
+	# A period left open: carry on if it was saved in the last 3 minutes (agent restart or update),
+	# otherwise close it (sign-out, shut-down, power cut) and send the clock-out at its last saved time.
+	$script:Periods = @(Get-Periods)
+	foreach ($p in @($script:Periods | Where-Object { $_.open })) {
+		if ($script:Device -and -not $script:ClockedIn -and ((Get-Date) - $p.end).TotalMinutes -le 3) {
+			$script:ClockedIn = $true; $script:Current = $p
+		} else {
+			$p.open = $false
+			Add-QueuedEvent 'clockout' $p.end
+		}
+	}
+	Save-Periods $script:Periods
 
 	$script:IconIn = New-DotIcon ([Drawing.Color]::FromArgb(46, 160, 67))
 	$script:IconOut = New-DotIcon ([Drawing.Color]::FromArgb(140, 140, 140))
 	$script:Tray = New-Object Windows.Forms.NotifyIcon
 	$menu = New-Object Windows.Forms.ContextMenuStrip
+	$script:ItemWho = $menu.Items.Add('')
+	$script:ItemWho.Enabled = $false
 	$script:ItemStatus = $menu.Items.Add('')
 	$script:ItemStatus.Enabled = $false
 	$script:ItemToday = $menu.Items.Add('')
@@ -445,43 +635,61 @@ function Start-Watch($Config) {
 	$script:ItemClock = $menu.Items.Add('Clock in')
 	$script:ItemClock.Font = New-Object Drawing.Font($script:ItemClock.Font, [Drawing.FontStyle]::Bold)
 	$script:ItemClock.add_Click({ if ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null } else { Invoke-ClockIn } })
+	$script:ItemSignIn = $menu.Items.Add('Sign in with Microsoft...')
+	$script:ItemSignIn.add_Click({ Invoke-SignInClick })
+	[void]$menu.Items.Add('-')
 	if ($Config.TrackUsage) {
 		$menu.Items.Add('See my activity (ActivityWatch)').add_Click({ Start-Process 'http://localhost:5600' })
 	}
 	$menu.Items.Add('What is recorded').add_Click({
-		[void][Windows.Forms.MessageBox]::Show(($script:NoticeText -f $script:Config.IdleMinutes), 'ICT Asyst timeclock')
+		[void][Windows.Forms.MessageBox]::Show(($script:NoticeText -f $script:Config.IdleMinutes, $AgentVersion), 'ICT Asyst timeclock')
+	})
+	$script:ItemSignOut = $menu.Items.Add('Sign out of the timeclock')
+	$script:ItemSignOut.add_Click({
+		if ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null }
+		Send-Queue $script:Config 15
+		Remove-Item $DeviceFile -Force -ErrorAction SilentlyContinue
+		$script:Device = $null
+		Update-Tray
 	})
 	$script:Tray.ContextMenuStrip = $menu
-	$script:Tray.add_DoubleClick({ if ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null } else { Invoke-ClockIn } })
+	$script:Tray.add_DoubleClick({
+		if (-not $script:Device) { Invoke-SignInClick }
+		elseif ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null }
+		else { Invoke-ClockIn }
+	})
 	$script:Tray.Visible = $true
 	Update-Tray
 
-	if ($Config.Mode -eq 'auto') { Invoke-ClockIn }
-	else { $script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'Clocked out. Click the dot and choose Clock in when you start work.', 'Info') }
+	# Signing out of Windows or shutting down while clocked in: clock out now and try to send it.
+	[Microsoft.Win32.SystemEvents]::add_SessionEnding({
+		if ($script:ClockedIn) { Invoke-ClockOut (Get-Date) $null; try { Send-Queue $script:Config 5 } catch { } }
+	})
 
-	$timer = New-Object Windows.Forms.Timer
-	$timer.Interval = 15000
-	$timer.add_Tick({ Invoke-Tick })
-	$timer.Start()
+	if (-not $script:Device) {
+		$script:Tray.ShowBalloonTip(15000, 'ICT Asyst timeclock', 'Sign in with your work Microsoft account: click the dot, then "Sign in with Microsoft".', 'Info')
+	} elseif ($script:ClockedIn) {
+		Write-Log 'resumed clocked in after restart'
+	} elseif ($Config.Mode -eq 'auto') {
+		Invoke-ClockIn
+	} else {
+		$script:Tray.ShowBalloonTip(10000, 'ICT Asyst timeclock', 'Clocked out. Click the dot and choose Clock in when you start work.', 'Info')
+	}
+
+	$script:Timer = New-Object Windows.Forms.Timer
+	$script:Timer.Interval = 15000
+	$script:Timer.add_Tick({ Invoke-Tick })
+	$script:Timer.Start()
 	[Windows.Forms.Application]::Run()
+	$script:Tray.Visible = $false
 }
 
 try {
 	$config = Get-Config
-	if ($Watch) {
+	if ($Update) {
+		Invoke-Update $config
+	} elseif ($Watch) {
 		Start-Watch $config
-	} elseif ($Event) {
-		if ($UserSid) {
-			# Running as SYSTEM for a sign-out: use the e-mail the user's own watcher saved.
-			$map = Join-Path $UsersDir "$UserSid.txt"
-			$email = if (Test-Path $map) { (Get-Content $map -Raw).Trim() } else { $null }
-		} else {
-			$email = Resolve-MyEmail $config
-		}
-		Add-QueuedEvent $Event $email (Get-Date)
-		Send-Queue $config
-	} elseif ($Flush) {
-		Send-Queue $config
 	}
 } catch {
 	Write-Log "error: $($_.Exception.Message)"

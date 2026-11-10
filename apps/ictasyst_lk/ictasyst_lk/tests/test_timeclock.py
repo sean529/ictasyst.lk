@@ -139,3 +139,37 @@ def test_day_status_thresholds():
 	assert day_status(7.0, 8, 4, "Present") == "Half Day"
 	assert day_status(3.0, 8, 4, "Half Day") == "Absent"
 	assert day_status(3.0, 8, 4, "On Leave") == "On Leave"
+
+
+def test_device_header_and_secret():
+	from ictasyst_lk.hr.timeclock_auth import hash_secret, new_secret, parse_device_header, secret_matches
+
+	s = new_secret()
+	assert parse_device_header(f"abc123:{s}") == ("abc123", s)
+	assert parse_device_header("abc123") is None and parse_device_header(":x") is None and parse_device_header(None) is None
+	assert secret_matches(s, hash_secret(s)) and not secret_matches("wrong", hash_secret(s))
+	assert not secret_matches(s, None)
+
+
+def test_mapped_emails_and_claims():
+	from ictasyst_lk.hr.timeclock_auth import claims_email, mapped_emails
+
+	m = {"ictasyst.com.au": "ictasyst.lk"}
+	assert mapped_emails("Sean@ICTAsyst.com.au", m) == ["sean@ictasyst.com.au", "sean@ictasyst.lk"]
+	assert mapped_emails("nimal@codexlk.com", m) == ["nimal@codexlk.com"]
+	assert mapped_emails("nope", m) == []
+	assert claims_email({"preferred_username": "A@codexlk.com"}) == "a@codexlk.com"
+	assert claims_email({"email": "", "upn": "b@x.lk"}) == "b@x.lk"
+
+
+def test_check_claims():
+	import pytest
+
+	from ictasyst_lk.hr.timeclock_auth import check_claims
+
+	t, c = "tenant-1", "client-1"
+	good = {"tid": t, "aud": c, "iss": f"https://login.microsoftonline.com/{t}/v2.0"}
+	check_claims(good, t, c)
+	for bad in ({**good, "tid": "other"}, {**good, "aud": "other"}, {**good, "iss": "https://evil/v2.0"}):
+		with pytest.raises(ValueError):
+			check_claims(bad, t, c)

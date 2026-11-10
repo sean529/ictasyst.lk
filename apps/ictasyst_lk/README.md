@@ -52,4 +52,6 @@ Role **LK Timeclock Agent** and the endpoint
 website totals (DocType **LK Daily Activity**, deleted after `lk_activity_retention_days`, default 365).
 Also the Shift Type **Flexible 8 hours** (any 8 hours a day) with an editable **Unpaid lunch break
 (minutes)** field, default 60, applied to Attendance working hours.
-Set-up steps are in that folder's README.
+Set-up steps are in that folder's README. PCs sign in per person with Microsoft
+(`timeclock_auth.register_device`, DocType **LK Timeclock Device**; HR can disable a PC), and pick up new
+agent versions published as **LK Timeclock Release** (`timeclock_api.latest_release`).

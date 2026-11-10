@@ -1,0 +1,75 @@
+{
+ "doctype": "DocType",
+ "name": "LK Timeclock Release",
+ "module": "ICT Asyst LK",
+ "custom": 0,
+ "istable": 0,
+ "autoname": "field:version",
+ "naming_rule": "By fieldname",
+ "engine": "InnoDB",
+ "modified": "2026-11-10 12:00:00.000000",
+ "creation": "2026-11-10 12:00:00.000000",
+ "track_changes": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "description": "Agent updates. Attach the new setup .exe, tick Published, save: PCs install it within a day (at start-up or the daily check).",
+ "fields": [
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "label": "Version",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "e.g. 1.2.0; must be higher than the PCs' version"
+  },
+  {
+   "fieldname": "published",
+   "fieldtype": "Check",
+   "label": "Published",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "installer",
+   "fieldtype": "Attach",
+   "label": "Setup .exe",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sha256",
+   "fieldtype": "Data",
+   "label": "SHA-256",
+   "read_only": 1,
+   "description": "Worked out on save; PCs refuse a download that does not match"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "What changed"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ],
+ "field_order": [
+  "version",
+  "published",
+  "installer",
+  "column_break_1",
+  "sha256",
+  "notes"
+ ]
+}

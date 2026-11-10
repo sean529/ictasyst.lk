@@ -1,34 +1,27 @@
 <#
 .SYNOPSIS
-  Installs the ICT Asyst LK timeclock agent on a Windows 10/11 PC. Run as administrator,
-  while the staff member is signed in to their own Windows account.
+  Sets up the ICT Asyst LK timeclock on a Windows 10/11 PC. The setup .exe runs this for you;
+  run it by hand (as administrator) only when installing from the folder.
 
 .EXAMPLE
-  .\Install-Timeclock.ps1 -Email nimal@codexlk.com -ApiKey abc123 -ApiSecret def456 -TrackUsage -ActivityWatchSetup .\activitywatch-v0.14.1-windows-x86_64-setup.exe
-  .\Install-Timeclock.ps1 -ConfigFile \\server\share\timeclock-config.json
-
-  Run again to update the script or settings. Uninstall-Timeclock.ps1 removes it.
+  .\Install-Timeclock.ps1 -TenantId <tenant> -ClientId <app id> -TrackUsage -ActivityWatchSetup .\activitywatch-setup.exe
 #>
 [CmdletBinding()]
 param(
 	[string]$Server = 'https://erp.ictasyst.lk',
-	[string]$ApiKey,
-	[string]$ApiSecret,
-	[string]$ConfigFile,
-	# The staff member's work e-mail, as on their Employee record in Frappe HR
-	[string]$Email,
-	# Windows account to track (default: whoever is signed in at the console). Other accounts are ignored.
-	[string]$WindowsUser,
+	[Parameter(Mandatory)] [string]$TenantId,
+	[Parameter(Mandatory)] [string]$ClientId,
 	[int]$IdleMinutes = 5,
 	[int]$AutoClockOutMinutes = 60,
 	[ValidateSet('manual', 'auto')]
 	[string]$Mode = 'manual',
-	[string]$EmailDomain = '',
-	# App and website totals through ActivityWatch
+	# App and website time through ActivityWatch
 	[switch]$TrackUsage,
 	[string]$ActivityWatchSetup,
 	# Company-managed PCs only: force-install the browser extension by policy
-	[switch]$AddBrowserPolicy
+	[switch]$AddBrowserPolicy,
+	# Only install updates signed with this certificate (thumbprint), once installers are code-signed
+	[string]$SignerThumbprint = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -37,54 +30,32 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 	throw 'Run this from an elevated (administrator) PowerShell.'
 }
 
-$AppDir = Join-Path $env:ProgramFiles 'ICTAsyst\Timeclock'
-$Root = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
+# The agent runs from wherever this script is (the setup .exe puts both in Program Files).
+$AppDir = $PSScriptRoot
 $Script = Join-Path $AppDir 'Timeclock.ps1'
+$Root = Join-Path $env:ProgramData 'ICTAsyst\Timeclock'
 
-# Program files: admins only can change the script.
-New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-Copy-Item (Join-Path $PSScriptRoot 'Timeclock.ps1') $Script -Force
-
-# Data folder: everyone signed in can read settings and add to the queue.
-foreach ($dir in @($Root, (Join-Path $Root 'queue'), (Join-Path $Root 'users'))) {
-	New-Item -ItemType Directory -Force -Path $dir | Out-Null
-}
+# Settings: read by everyone, changed by admins only. No passwords or keys are stored here:
+# each person signs in with Microsoft and gets their own device key, kept in their profile.
+New-Item -ItemType Directory -Force -Path $Root | Out-Null
 & icacls.exe $Root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-foreach ($sub in @('queue', 'users')) {
-	& icacls.exe (Join-Path $Root $sub) /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-}
-$log = Join-Path $Root 'timeclock.log'
-if (-not (Test-Path $log)) { New-Item -ItemType File -Path $log | Out-Null }
-& icacls.exe $log /grant '*S-1-5-32-545:M' | Out-Null
+[ordered]@{
+	Server              = $Server
+	TenantId            = $TenantId
+	ClientId            = $ClientId
+	Mode                = $Mode
+	IdleMinutes         = $IdleMinutes
+	AutoClockOutMinutes = $AutoClockOutMinutes
+	TrackUsage          = [bool]$TrackUsage
+	SignerThumbprint    = $SignerThumbprint
+} | ConvertTo-Json | Set-Content -Path (Join-Path $Root 'config.json') -Encoding UTF8
 
-# Settings
-$configPath = Join-Path $Root 'config.json'
-if ($ConfigFile) {
-	Copy-Item $ConfigFile $configPath -Force
-} elseif ($ApiKey -and $ApiSecret) {
-	if (-not $WindowsUser) { $WindowsUser = (Get-CimInstance Win32_ComputerSystem).UserName }
-	if (-not $Email -and -not $EmailDomain) { throw 'Give -Email (the staff member''s work e-mail).' }
-	[ordered]@{
-		Server      = $Server
-		ApiKey      = $ApiKey
-		ApiSecret   = $ApiSecret
-		Email               = $Email
-		WindowsUser         = $WindowsUser
-		Mode                = $Mode
-		IdleMinutes         = $IdleMinutes
-		AutoClockOutMinutes = $AutoClockOutMinutes
-		EmailDomain         = $EmailDomain
-		TrackUsage          = [bool]$TrackUsage
-		UserMap             = @{}
-	} | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
-} elseif (-not (Test-Path $configPath)) {
-	throw 'Give -ApiKey and -ApiSecret, or -ConfigFile.'
-}
-
-# ActivityWatch (MPL-2.0, https://activitywatch.net) for app and website time
-if ($ActivityWatchSetup) {
+# ActivityWatch (MPL-2.0, https://activitywatch.net), only if it is not there already.
+$awInstalled = @("$env:ProgramFiles\ActivityWatch\aw-qt.exe", "${env:ProgramFiles(x86)}\ActivityWatch\aw-qt.exe") |
+	Where-Object { $_ -and (Test-Path $_) }
+if ($ActivityWatchSetup -and (Test-Path $ActivityWatchSetup) -and -not $awInstalled) {
 	Write-Host 'Installing ActivityWatch...'
-	$p = Start-Process -FilePath $ActivityWatchSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
+	$p = Start-Process -FilePath $ActivityWatchSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
 	if ($p.ExitCode -ne 0) { throw "ActivityWatch setup failed with exit code $($p.ExitCode)" }
 }
 if ($TrackUsage -and $AddBrowserPolicy) {
@@ -113,67 +84,50 @@ function Get-Action([string]$Arguments) {
 
 $common = @'
   <Settings>
-    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>{1}</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>{0}</ExecutionTimeLimit>
     <Hidden>true</Hidden>
     <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>{2}</RunOnlyIfNetworkAvailable>
     <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
   </Settings>
 '@
 
-# 1. Each user's session: watcher started at sign-in, runs as that user.
+# 1. The tray app in each user's session, started at sign-in, running as that user.
 $watchXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>ICT Asyst LK timeclock: tray Clock in / Clock out.</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><GroupId>S-1-5-32-545</GroupId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-$($common -f 'PT0S')
+$($common -f 'PT0S', 'Parallel', 'false')
   <Actions Context="Author">$(Get-Action '-Watch')</Actions>
 </Task>
 "@
 
-# 2. Sign-out: Windows writes Winlogon event 7002 to the System log; SYSTEM records it.
-$logoffXml = @"
+# 2. Updates: 5 minutes after start-up and every 12 hours, as SYSTEM.
+$updateXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>ICT Asyst LK timeclock: records sign-out.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>ICT Asyst LK timeclock: installs new versions published in the HR system.</Description></RegistrationInfo>
   <Triggers>
-    <EventTrigger>
-      <Enabled>true</Enabled>
-      <Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="System"&gt;&lt;Select Path="System"&gt;*[System[Provider[@Name='Microsoft-Windows-Winlogon'] and EventID=7002]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription>
-      <ValueQueries><Value name="UserSid">Event/EventData/Data[@Name='UserSid']</Value></ValueQueries>
-    </EventTrigger>
+    <BootTrigger><Enabled>true</Enabled><Delay>PT5M</Delay></BootTrigger>
+    <TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T09:00:00</StartBoundary><Repetition><Interval>PT12H</Interval></Repetition></TimeTrigger>
   </Triggers>
   <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-$($common -f 'PT5M')
-  <Actions Context="Author">$(Get-Action '-Event logoff -UserSid $(UserSid)')</Actions>
-</Task>
-"@
-
-# 3. Every 30 minutes and at start-up: send anything left queued (sign-outs at shutdown, offline laptops).
-$flushXml = @"
-<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>ICT Asyst LK timeclock: sends queued events.</Description></RegistrationInfo>
-  <Triggers>
-    <BootTrigger><Enabled>true</Enabled><Delay>PT2M</Delay></BootTrigger>
-    <TimeTrigger><Enabled>true</Enabled><StartBoundary>2026-01-01T00:00:00</StartBoundary><Repetition><Interval>PT30M</Interval></Repetition></TimeTrigger>
-  </Triggers>
-  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-$($common -f 'PT10M')
-  <Actions Context="Author">$(Get-Action '-Flush')</Actions>
+$($common -f 'PT30M', 'IgnoreNew', 'true')
+  <Actions Context="Author">$(Get-Action '-Update')</Actions>
 </Task>
 "@
 
 $folder = '\ICT Asyst\'
-Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock session' -Xml $watchXml -Force | Out-Null
-Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock sign-out' -Xml $logoffXml -Force | Out-Null
-Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock send' -Xml $flushXml -Force | Out-Null
-
-Write-Host "Installed for $WindowsUser ($Email). Sign out and in again (or restart) to see the tray icon. Log: $log"
-if ($TrackUsage -and -not $AddBrowserPolicy) {
-	Write-Host 'For website time, add "ActivityWatch Web Watcher" from the Chrome Web Store in Chrome or Edge.'
+# Tasks from earlier versions of the agent
+foreach ($old in 'Timeclock sign-out', 'Timeclock send') {
+	Unregister-ScheduledTask -TaskPath $folder -TaskName $old -Confirm:$false -ErrorAction SilentlyContinue
 }
+Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock session' -Xml $watchXml -Force | Out-Null
+Register-ScheduledTask -TaskPath $folder -TaskName 'Timeclock update' -Xml $updateXml -Force | Out-Null
+
+Write-Host 'Timeclock set up. It starts at each sign-in; sign in with your work Microsoft account from the tray icon.'
