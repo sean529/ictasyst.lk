@@ -1,0 +1,42 @@
+{
+ "doctype": "DocType",
+ "name": "LK Activity Item",
+ "module": "ICT Asyst LK",
+ "custom": 0,
+ "istable": 1,
+ "editable_grid": 1,
+ "modified": "2026-11-07 12:00:00.000000",
+ "creation": "2026-11-07 12:00:00.000000",
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "item",
+  "minutes"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "App\nWebsite",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Data",
+   "label": "App or website",
+   "in_list_view": 1,
+   "columns": 6
+  },
+  {
+   "fieldname": "minutes",
+   "fieldtype": "Float",
+   "label": "Minutes",
+   "precision": "1",
+   "in_list_view": 1,
+   "columns": 2
+  }
+ ],
+ "permissions": []
+}

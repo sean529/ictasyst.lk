@@ -19,6 +19,10 @@ regional_overrides = {
 	}
 }
 
+doc_events = {
+	"Attendance": {"validate": "ictasyst_lk.hr.timeclock_api.attendance_lunch"},
+}
+
 doctype_js = {
 	"Bank Account": "public/js/bank_account.js",
 	"Payroll Entry": "public/js/payroll_entry.js",
@@ -28,6 +32,7 @@ scheduler_events = {
 	"daily": [
 		"ictasyst_lk.sales.reminders.send_overdue_reminders",
 		"ictasyst_lk.hr.entra_sync.run",
+		"ictasyst_lk.hr.timeclock_api.delete_old_activity",
 	],
 	"weekly": ["ictasyst_lk.hr.entra_sync.weekly_hr_list"],
 }
